@@ -1,4 +1,4 @@
 interface:
   display_name: "HumanBell · 叮你一下"
-  short_description: "只在需要你时，叫你做一件小事，拿到你的回复后由 AI 继续推进"
-  default_prompt: "用 $humanbell 帮我把拖着没做的事开个头，需要我时只叫我做最小的一步，拿到结果你接着做。"
+  short_description: "复杂项目分步推进，需要你判断或动手时，桌面铃铛接收回复再交回 AI"
+  default_prompt: "用 $humanbell 推进这个项目。你先做能做的，确实要我判断或动手时调用桌面铃铛。等我回复时继续其他步骤，收到回复你接着做并交回成果。"

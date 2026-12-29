@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sqlite3
 import sys
+from pathlib import Path
 
-from . import __version__
+from . import __version__, projects
 from .agent import readiness, ring
 from .core import Problem, Store, encode, home, number, public_result
 
@@ -22,8 +24,11 @@ def parser() -> argparse.ArgumentParser:
     serve.add_argument("--open", action="store_true", help="Open the inbox in your default browser")
     sub.add_parser("ready", help="Check for a recent inbox heartbeat without reading any calls")
     sub.add_parser("mcp", help="Run an MCP server on stdio (requires the mcp extra)")
-    call = sub.add_parser("call", help="Offer one action to the person")
+    call = sub.add_parser("call", aliases=["humancall"], help="Offer one action to the person")
     call.add_argument("action")
+    call.add_argument("--project", dest="project_id", default="", help="Existing project ID")
+    call.add_argument("--step", dest="step_id", default="", help="Human step in the project")
+    call.add_argument("--context", default="", help="Actual completed work, shown in the widget")
     call.add_argument("--why", required=True)
     call.add_argument("--expect", required=True)
     call.add_argument("--next", dest="next_step", required=True, help="What the agent will do next")
@@ -51,6 +56,17 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("result")
         if cmd == "wait":
             p.add_argument("--timeout", type=int, default=25)
+    start = sub.add_parser("start-project", help="Start or resume an idempotent project")
+    start.add_argument("plan", help="UTF-8 JSON plan path, or - for standard input")
+    for cmd in ("project", "record", "cancel-project"):
+        project = sub.add_parser(cmd, help="Inspect, advance or cancel a known project")
+        project.add_argument("id")
+        if cmd == "record":
+            project.add_argument("step")
+            project.add_argument("result")
+            project.add_argument(
+                "--adapted", action="store_true", help="Record a fallback after a blocker"
+            )
     sub.add_parser("where", help="Print the local database path")
     return cli
 
@@ -75,12 +91,12 @@ def main(argv: list[str] | None = None) -> int:
                 serve(store, number(args.port, "port", 0, 65535), args.open)
             return 0
         if command == "mcp":
-            from .mcp_server import run
-
             try:
+                from .mcp_server import run
+
                 run(store)
             except ModuleNotFoundError as exc:
-                if exc.name != "mcp":
+                if exc.name not in ("mcp", "typing_extensions"):
                     raise
                 raise Problem(
                     "Install with python -m pip install '.[mcp]' first.", "dependency"
@@ -88,16 +104,38 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if command == "ready":
             result = readiness(store)
-        elif command == "call":
+        elif command in ("call", "humancall"):
             params = vars(args).copy()
             params.pop("command")
             result = ring(store, **params)
+        elif command == "start-project":
+            try:
+                if args.plan == "-":
+                    raw = sys.stdin.buffer.read(262145)
+                else:
+                    with Path(args.plan).open("rb") as plan_file:
+                        raw = plan_file.read(262145)
+                if len(raw) > 262144:
+                    raise Problem("The plan is too large.")
+                plan = json.loads(raw.decode("utf-8-sig"))
+            except (UnicodeError, json.JSONDecodeError, RecursionError) as exc:
+                raise Problem("Use a UTF-8 JSON project plan.") from exc
+            fields = {"name", "goal", "steps"}
+            if not isinstance(plan, dict) or not fields <= set(plan) <= fields | {"project_key"}:
+                raise Problem("Supply name, goal, steps and optionally project_key.")
+            result = projects.start(store, **plan)
+        elif command == "project":
+            result = projects.status(store, args.id, collect=True)
+        elif command == "record":
+            result = projects.record(store, args.id, args.step, args.result, args.adapted)
+        elif command == "cancel-project":
+            result = projects.cancel(store, args.id)
         elif command == "where":
             result = {"database": str(store.path)}
         elif command == "status":
-            result = public_result(store.get(args.id))
+            result = public_result(store.collect(args.id))
         elif command == "wait":
-            result = public_result(store.wait(args.id, args.timeout))
+            result = public_result(store.collect(args.id, args.timeout))
         elif command == "finish":
             result = public_result(store.finish(args.id, args.result))
         else:

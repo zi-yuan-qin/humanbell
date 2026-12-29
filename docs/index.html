@@ -1525,9 +1525,11 @@ h2:focus {
         (c.expires_at - now() > 600 ? btn("snooze", t("10 分钟后", "In 10 min")) : "") +
         btn("block", t("卡住了", "Stuck")) +
         btn("decline", t("先不做", "Pass"));
-    return `<div class="split"><div class="dotlabel">${titleText}</div>${eta}</div>
+    const project = c.project_name ? `<p class="note">${esc(c.project_name)}</p>` : "";
+    const done = c.context ? `<p class="quote">${t("已完成 · ", "Completed · ")}${esc(c.context)}</p>` : "";
+    return `${project}<div class="split"><div class="dotlabel">${titleText}</div>${eta}</div>
       <h2 tabindex="-1">${esc(s.action)}</h2>
-      <p class="prose">${esc(c.why)}</p>${!editing ? then : ""}
+      <p class="prose">${esc(c.why)}</p>${done}${!editing || c.project_id ? then : ""}
       ${edit}<div class="trail">${links}</div>`;
   }
 
@@ -1549,6 +1551,7 @@ h2:focus {
           : snoozed
             ? clock(c.snoozed_until) + t(" 再见", " · next check-in")
             : label(c.status);
+    if (c.read_by_agent_at && !c.receipt) headline = t("AI 端已读取", "Reply collected");
     let note = "";
     if (snoozed)
       note = t(
@@ -1630,9 +1633,9 @@ h2:focus {
       <summary>${t("怎么让自己的 AI 也能叫我？", "How do I connect my own agent?")}</summary>
       <ol><li>${t("只在聊天里用，可以直接安装 ", "For a chat-only handoff, install the ")}${external(download, "HumanBell Skill")}
         ${t("。没有本地服务时，AI 会在原对话里跟你接力。", ". Without a live inbox it works in chat.")}</li>
-        <li>${t("想收到任务卡，打开 Windows 版，或在源码目录执行下面的命令。", "For a live inbox, run the Windows app or use this command in the source folder.")}
+        <li>${t("Windows 上完整解压后，双击 HumanBell.Desktop.exe 打开悬浮铃铛，无需浏览器。也可以在源码目录运行以下命令使用网页版。", "On Windows, extract everything and open HumanBell.Desktop.exe for the native widget. For a browser inbox, run this from source.")}
         <code>python -m humanbell serve --open</code></li>
-        <li>${t("保持本机页面打开。在同一台电脑的 AI 中启用 ", "Keep this tab open and use the ")}
+        <li>${t("保持桌面铃铛或本机收件箱打开。在同一台电脑的 AI 中启用 ", "Keep the desktop bell or local inbox open and use the ")}
           ${external(source + "#quickstart", "Skill / MCP")}${t("，把下面的提示词发给它。", " integration on this machine. Send this prompt.")}
           <p class="quote">${esc(prompt())}</p>${btn("prompt", icon("copy") + t("复制提示词", "Copy prompt"), "link accent")}</li>
       </ol>

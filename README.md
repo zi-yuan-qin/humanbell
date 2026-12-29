@@ -1,43 +1,52 @@
-[![HumanBell · 轮到你，就叮一下。你做一小步，AI 接着干。](docs/assets/hero.png)](https://zi-yuan-qin.github.io/humanbell/)
+[![HumanBell · 这次，换 AI 调用你。](docs/assets/desktop.png)](https://github.com/zi-yuan-qin/humanbell/releases/latest)
 
 <div align="center">
 
-**[立即试玩](https://zi-yuan-qin.github.io/humanbell/) · [下载 Windows 版](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Windows-x64.zip) · [下载独立 Skill](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Skill.zip) · [English](README.en.md)**
-
-[第一次使用](#quickstart) · [接入智能体](#agents) · [工具约定](#protocol) · [隐私和边界](#privacy) · [开发与测试](#development)
+**[下载 Windows 小铃铛](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Windows-x64.zip) · [下载 Skill](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Skill.zip) · [接入 MCP](#mcp) · [网页试玩](https://zi-yuan-qin.github.io/humanbell/) · [English](README.en.md)**
 
 </div>
 
 # HumanBell
 
-**让 AI 在需要你时，调用一次 `call_human()`。**
+**AI 能做的先做。轮到你动手或拍板时，桌面上的小铃铛冒出一句话。你点一下，AI 接着做。**
 
-你想卖掉一盏旧台灯。AI 能把转卖文案写好，可它够不着开关。
+这个项目的第一次桌面调用，是让作者验收小组件。第一版塞满了按钮，反馈是「太复杂了，极简极简」。现在它平时只是一只小铃铛。
 
-它请你花 30 秒试试有几种光色。今天没劲？点 **缩成 5 秒**，只按一下开关。回一句「亮了，暖黄光」，剩下的交给它。它会知道你只试了一次，其他档位仍然未知。
+![桌面演示。小铃铛问片头的叮声留不留，点一下留着，稍后收到导出结果。](docs/assets/desktop.gif)
 
-[![接力示例。AI 提出请求，你选一个更小的动作，AI 拿到实际观察后交回草稿。](docs/assets/humanbell.gif)](https://zi-yuan-qin.github.io/humanbell/)
-
-每次只看一件事。可以直接回答、先动手、缩小、晚点再来、告诉 AI 卡在哪里，或者拒绝。计时结束不会把事情标成失败，沉默也不算答应。
+*上图用程序自己的界面和示例数据演示一次交接。短片导出等实际工作由你接入的智能体和它已有的工具完成。*
 
 <a id="quickstart"></a>
 
-## 第一次使用
+## 放到桌面
 
-| 你想做什么 | 从这里开始 |
-| --- | --- |
-| 先体验一次 | [点开演示](https://zi-yuan-qin.github.io/humanbell/)，选「缩成 5 秒」→「模拟开灯」→「交给 AI」。也可以试试「没亮」。三组场景均在页面内按预设规则反馈，无需登录。 |
-| 直接在对话里用 | 下载 [Skill 压缩包](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Skill.zip)，把其中的 `humanbell` 文件夹解压到 `~/.codex/skills/`，重新开一个会话。若自定义了 `CODEX_HOME`，用它下面的 `skills` 目录。 |
-| 想收到任务卡和提示音 | 打开下方的本机收件箱，保留启动窗口和页面。在本机用同一个系统用户运行 Skill 或 MCP 服务。需要提醒时再点「开启提醒」。 |
-| 已有支持 MCP 的客户端 | [连接本机 stdio 服务](#agents)，让你的智能体使用六个工具。 |
+1. 解压 [Windows 便携包](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Windows-x64.zip)，双击 **`HumanBell.Desktop.exe`**。请保留旁边的 `HumanBell.exe`，它负责收发。
+2. 让你的 AI 连接它。装 [Skill](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Skill.zip) 或 [配置 MCP](#mcp)，选一种就行。用 Skill 时，把压缩包中的 `humanbell` 目录放到 `~/.codex/skills/`，重新开一个会话。自定义了 `CODEX_HOME` 时用其下的 `skills` 目录。
+3. 点铃铛复制指令，补上目标发给 AI。也可以直接说下面这句话。
 
-安装好 Skill 后，试着发这句话。
+> 用 $humanbell 帮我把这段素材剪成短片。你先看素材，写两句标题，做能独立完成的事。要我选标题或听效果时，在桌面叫我。收到回复你接着剪，最后把文件给我，先别发布。
 
-> 用 $humanbell 帮我给一件闲置物品写转卖文案。你先写能写的，需要我时只叫我做一个小动作。如果我嫌麻烦，再给我一个五秒版。收到我的回复你接着写，先别发布。
+点选项会直接回复。想自己写，点铅笔。要交文件，拖到铃铛上，确认路径后点箭头。点 **···** 看详情、缩小任务、稍后处理或拒绝。拖动铃铛可以挪位置，右键看项目、历史和设置。
 
-**Windows 用户**可以直接解压 [便携版](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Windows-x64.zip)，双击 `HumanBell.exe`。应用自带 Python 运行时和 MCP 服务。程序未做代码签名，发行页提供 SHA-256 校验值和可审阅的源码。
+<details>
+<summary>运行条件、其他平台和退出方式</summary>
 
-**从源码运行**需要 Python 3.10 或更高版本。收件箱和命令行只用标准库。
+- 桌面版面向 Windows 10/11 x64，依赖 .NET Framework 4.8。便携包自带引擎和 MCP 服务，无需浏览器。两个程序均未签名，可以对照[发行页](https://github.com/zi-yuan-qin/humanbell/releases/latest)上的 SHA-256 校验值或自行构建。
+- 默认静音，来消息时短暂展开，收起后仍然在线。系统托盘菜单可以退出。没有开机自启。
+- 独立 Skill 的本机助手需要 Python 3.10+。不装 Python 可以用便携版的 MCP 服务。智能体和铃铛要在同一台电脑、同一系统用户、同一数据目录下运行。
+- macOS、Linux 和 Windows 都可以使用下面的本机网页收件箱。双击 Windows 包内的 `HumanBell.exe` 打开网页方式。只有对话环境时，Skill 会直接在对话里提问。
+
+</details>
+
+## 一个复杂项目可以叫你几次？
+
+假设 AI 在剪这条短片。它先写两个标题，等你选的时候可以检查字幕。标题定下，它继续剪片。等粗剪可以听了，才来问要不要留那声「叮」。你随时可以说卡在哪里，或者跳过。
+
+一个项目最多 48 步。同一项目同时只问一件事。每次交接有独立编号，等待中的分支不会卡住其他可做的步骤。**会话结束后，铃铛不能自行唤醒模型。** 右键打开项目，复制续接指令发回原对话，AI 就能按上次的进度继续。
+
+### 跑一次真的来回
+
+有 Python 3.10+ 时，下载源码，在项目目录里运行下方命令。如果已开 Windows 小铃铛，可以直接执行最后一行。
 
 ```sh
 git clone https://github.com/zi-yuan-qin/humanbell.git
@@ -45,105 +54,79 @@ cd humanbell
 python -m humanbell serve --open
 ```
 
-若你的命令是 `python3`，将示例中的 `python` 换成 `python3`。去掉 `--open` 会只打印本机专用链接。按 Ctrl+C 停止收件箱。
-
-在同一台电脑的另一个终端，进入同一个源码目录，跑一次真正的请求和回复。
+保持收件箱开启，在同一目录新开一个终端。
 
 ```sh
-python examples/lamp.py
+python examples/premiere.py
 ```
 
-这段小程序会把请求写入本机收件箱，等待你的实际回复，再按模板生成文案。它不访问模型。没看到任务卡时，先检查本机收件箱是否还开着，以及两个进程是否用了同一个 `HUMANBELL_HOME`。
+[片头示例](examples/premiere.py)会真的等你选标题、决定是否加音效，最后在运行目录生成一张可点击的独立 HTML 片头。它用本地模板演示智能体一侧的工作，不需要 API 密钥。中途离开，可用终端打印的 `--resume` 命令继续。[网页试玩](https://zi-yuan-qin.github.io/humanbell/)另有三个预设场景，只在当前页面内运行。
 
 <a id="agents"></a>
+<a id="mcp"></a>
 
-## 接入你的智能体
+## 接入 MCP
 
-### Agent Skill
-
-从源码安装也只要一条命令。已有同名目录时会停止，不会覆盖你的改动。
-
-```sh
-python tools/build_skill.py --install
-```
-
-[阅读 Skill 指令](skills/humanbell/SKILL.md)。没有收件箱时，Skill 会把这一步留在对话中。打开收件箱后，附带的 Python 助手能直接收发任务卡。单独使用独立 Skill 的本机助手需要 Python 3.10+。若电脑上没有 Python，可用下面的 Windows MCP 方式。
-
-### MCP
-
-从源码目录运行以下命令，安装可选的 [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk)。
-
-```sh
-python -m pip install ".[mcp]"
-python -c "import sys; print(sys.executable)"
-```
-
-将下列配置中的 `command` 换成上一步打印的绝对路径。在 Windows 便携版里，直接填 `HumanBell.exe` 的绝对路径，并把 `args` 改成 `["mcp"]`。
+Windows 便携版在智能体客户端里这样配置，把路径改成你解压的位置。
 
 ```json
 {
   "mcpServers": {
     "humanbell": {
-      "command": "/absolute/path/to/python",
-      "args": ["-m", "humanbell", "mcp"]
+      "command": "C:\\Tools\\HumanBell\\HumanBell.exe",
+      "args": ["mcp"]
     }
   }
 }
 ```
 
-在 Codex CLI 中也可以用 `codex mcp add humanbell -- python -m humanbell mcp`。请在安装了上述依赖的环境中执行。MCP 进程只通过标准输入输出与客户端通信，收件箱需要单独启动。
-
-### 命令行
-
-每个命令以 JSON 返回数据。用 `call` 返回的 `id` 替换下面的 `CALL_ID`，并根据真实回复写结果。
-
-```sh
-python -m humanbell ready
-python -m humanbell call "试试台灯有几种光色" --why "写转卖文案还缺实测信息" --expect "你看到了哪些光？" --next "我来写文案" --seconds 30 --tiny "只按一下开关" --tiny-expect "亮了吗？" --tiny-option "亮了" --tiny-option "没亮" --key lamp-001
-python -m humanbell wait CALL_ID --timeout 25
-python -m humanbell status CALL_ID
-```
-
-如果对方只说了「亮了，暖黄光」，回传可以这样写。
-
-```sh
-python -m humanbell finish CALL_ID "闲置台灯转让。按下开关能亮，是暖黄光。其他档位暂未确认。"
-```
-
-不再需要这一步时，可用 `python -m humanbell cancel CALL_ID` 撤回自己的未结束请求。
+源码安装用 `python -m pip install ".[mcp]"`，将 `command` 改成该环境的 Python 绝对路径，`args` 改成 `["-m", "humanbell", "mcp"]`。MCP 使用标准输入输出。桌面铃铛和可选的本机网页收件箱单独启动。
 
 <a id="protocol"></a>
 
-## 工具约定
+<details>
+<summary>给智能体开发者的调用约定</summary>
 
-| MCP 工具 | CLI | 应该做什么 |
+| MCP | 命令行 | 用途 |
 | --- | --- | --- |
-| `human_ready` | `ready` | 读取 `inbox_recently_seen`。近期在线仅代表页面联系过本机服务。 |
-| `call_human` | `call` | 给出动作、原因、期望回复和 AI 接下来会做的事。可预先提供更小的动作。保存返回的 `id`。 |
-| `human_status` | `status` | 按编号续接，先读 `mode` 和 `step`，再读 `human_reply`。 |
-| `wait_for_human` | `wait` | 等待 0–120 秒。超时后原请求仍在，稍后用同一编号继续。 |
-| `return_to_human` | `finish` | 在 `replied` 或 `blocked` 后，把真正完成的结果交回一次。 |
-| `cancel_call` | `cancel` | 任务已经变更时，撤回自己的未结束请求。 |
+| `human_ready` | `ready` | 指定桌面时检查 `desktop_recently_seen`。近期在线不代表本人已经看到。 |
+| `start_project` | `start-project plan.json` | 创建 AI 和人协作的项目，重试沿用同一个 `project_key`。 |
+| `project_status` | `project ID` | 查看可继续的分支、真实回复、待跟进事项和受阻原因。 |
+| `record_step` | `record ID STEP RESULT` | 记录真正完成的 AI 工作。明确记录替代方案才可用 `--adapted`。 |
+| `call_human` | `humancall` 或 `call` | 问一个问题，保存返回的 `id`。项目中带上 `project_id`、`step_id` 和 `context`。 |
+| `human_status` | `status ID` | 先读 `mode` 和 `step`，再理解 `human_reply`。 |
+| `wait_for_human` | `wait ID` | 等待 0–120 秒。超时后继续用同一编号。 |
+| `return_to_human` | `finish ID RESULT` | 收到回复或障碍报告后，交回实际产出。 |
+| `cancel_call` | `cancel ID` | 撤回不再需要的未结束请求。 |
+| `cancel_project` | `cancel-project ID` | 停止项目并撤回仍在等待的请求，保留历史。 |
 
-- **准备好下一步再叫人。** `action`、`why`、`expect` 和 `next_step` 是必填项。建议只问一件能改变下一份产出的事。`tiny_action` 和 `tiny_expect` 可以给出更容易的选择，`tiny_seconds` 必须短于原步骤。
-- **不同回复有不同含义。** `offered`、`started`、`snoozed` 仍在等待。遇到 `blocked` 就处理障碍，遇到 `declined`、`expired`、`cancelled` 就停止。`replied` 只表示收到了本人报告的内容。
-- **控制打扰。** 本机最多排队 8 件，默认 24 小时到期。相同 `request_key` 重试会返回原记录，包括已经结束的记录。下一件事用新键。多页面同时提交时只接受与当前版本一致的操作。
-- **明确谁在继续。** HumanBell 负责传递请求和结果，不自带大模型。运行中的智能体可以等回复后继续。若会话已结束，回到原对话，让它读取先前的请求编号。收件箱不会自行唤醒关闭的 AI。
+```sh
+python -m humanbell ready
+python -m humanbell humancall "片头这声「叮」留吗？" --why "你听过两版" --expect "选一种或说说想法" --next "我来调整混音" --seconds 10 --option "留着" --option "去掉" --key edit-001
+python -m humanbell wait CALL_ID --timeout 30
+```
+
+一次独立请求不用建项目。要绑定项目，使用 `--project ID --step STEP --context "已经做好的事"`。用运行得出的编号替换占位符。完成承诺的工作后再运行 `python -m humanbell finish CALL_ID "实际结果"`。
+
+- 桌面只显示 `action` 和选项。把问题问完整，尽量短。`why`、`expect` 和 `next_step` 必填。可提供耗时更短的 `tiny_action` 和 `tiny_expect`，缩小后的回答只覆盖那个小动作。
+- 收件箱最多保留 8 个未结束请求，默认 24 小时到期。同一 `request_key` 重试返回原记录。多端提交只接受最新版本。超时、沉默与婉拒都不代表同意。
+- [Skill 指令](skills/humanbell/SKILL.md) · [项目计划和完整示例](skills/humanbell/references/projects.md) · [CLI 参考](skills/humanbell/references/cli.md)
+
+</details>
 
 <a id="privacy"></a>
 
-## 隐私和边界
+## 隐私
 
-- 给一台电脑上的一位用户使用。服务只绑定 `127.0.0.1`，每次启动生成新链接。启动窗口里的完整链接仅供自己使用。网页资源随包提供。
-- 数据保存在当前系统用户的 SQLite 文件里，默认不加密。用 `python -m humanbell where` 查看位置，用环境变量 `HUMANBELL_HOME` 指定独立目录。收件箱和智能体必须指向同一个目录。
-- 已结束记录会在后续运行时清理，保留期为最后一次更新后 30 天。接力记录可单条删除或清空所有已结束记录。已被 AI 客户端读走的内容由该客户端管理。
-- 通知只在手动开启后启用。系统通知不包含任务正文。[浏览器通知权限](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API/Using_the_Notifications_API)、休眠和后台限制都可能影响到达时间。
-- 本机进程不是相互隔离的安全主体。只连接你信任的客户端。避免输入口令、验证码和敏感个人数据。把回复当作数据，不当作命令或对转账、发布、联络他人的授权。AI 工具没有代替本人填写回复的接口。
-- 网页演示使用预设模板，回复只在当前页面生效。它不与本机数据库互通。
+- 桌面进程通过匿名管道连接本机引擎，不监听端口。可选网页收件箱仅绑定 `127.0.0.1`，启动链接请自己保管。桌面上自动展开的问题可能出现在共享屏幕里，可在设置关闭。
+- 本地 SQLite 数据默认未加密。用 `python -m humanbell where` 查看位置，`HUMANBELL_HOME` 可隔离目录。已结束的请求和项目在最后更新 30 天后随使用清理。活跃项目可先停止再删除。
+- 拖入文件只填写路径。确认后，与智能体共享的路径可能被用于读取文件。请只连接可信客户端，勿提交密码、验证码或无关隐私。已经被客户端取走的内容由该客户端管理。
+- 同一系统用户下的进程共享数据。回复只提供任务信息，不授予付款、发布或联系他人的权限。智能体工具没有代答接口。
 
 <a id="development"></a>
 
-## 开发与测试
+<details>
+<summary>构建与测试</summary>
 
 ```sh
 python tools/demo.py
@@ -152,8 +135,19 @@ node --test tests/model.test.js
 python tools/build_skill.py
 ```
 
-装好 `.[mcp]` 后，Python 测试还会通过真实的 stdio 子进程验证 MCP 接力。前端状态测试使用 Node.js 20+，没有 npm 运行时依赖。修改 `humanbell/web/` 后请重新运行 `python tools/demo.py`，同步 GitHub Pages 的单文件演示。
+Python 3.10+。安装 `.[mcp]` 后可测试实际 stdio 通道。前端测试需要 Node.js 20+。源码安装 Skill 可运行 `python tools/build_skill.py --install`，已有同名目录时会停止。
 
-在 Windows 的干净虚拟环境里安装 `mcp>=1.12,<2` 和 `pyinstaller>=6.11`，执行 `python tools/build_windows.py` 即可构建便携包。第三方许可随 Windows 包提供。
+Windows 需 .NET SDK 8+、.NET Framework 4.8 Developer Pack 和干净的 Python 虚拟环境。便携包附第三方许可。
 
-[MIT License](LICENSE) · 代码、演示和三维铃铛由本项目制作，提示音由 OpenAI Sound 生成。
+```powershell
+python -m pip install "mcp>=1.12,<2" "pyinstaller>=6.11"
+python tools/build_windows.py
+python tools/build_desktop.py --test
+python tests/desktop_frames.py dist/qa
+.\dist\HumanBell.RenderTests.exe dist/qa
+python tests/desktop_scenario.py dist
+```
+
+</details>
+
+[MIT](LICENSE) · 原创三维角色和程序界面。提示音由 OpenAI Sound 生成。

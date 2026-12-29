@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "humanbell"
-version = "1.0.0"
-description = "One small human action, then back to your AI. A local inbox, agent skill and MCP server."
+version = "1.1.0"
+description = "A desktop bell and project handoffs for agents. Native Windows widget, Skill and MCP."
 readme = "README.md"
 requires-python = ">=3.10"
 license = "MIT"

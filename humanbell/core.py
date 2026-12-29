@@ -13,6 +13,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
+from . import projects
+
 ACTIVE = ("offered", "started", "snoozed")
 TERMINAL = ("replied", "declined", "blocked", "cancelled", "expired")
 CAPACITY = 8
@@ -82,8 +84,10 @@ def public_result(call: Call) -> Call:
     keys = ("id", "status", "mode", "revision", "expires_at", "snoozed_until", "receipt")
     return {
         **{k: call[k] for k in keys},
+        **{k: call.get(k, "") for k in ("project_id", "project_name", "step_id", "context")},
         "step": current_step(call),
         "human_reply": call["reply"],
+        "read_by_agent_at": call.get("read_by_agent_at"),
         "terminal": call["status"] in TERMINAL,
     }
 
@@ -102,6 +106,7 @@ class Store:
             db.execute("""CREATE TABLE IF NOT EXISTS session (
                 key TEXT PRIMARY KEY, value REAL NOT NULL
             )""")
+            projects._initialize(db)
             self._cleanup(db)
         if os.name == "posix":
             self.path.chmod(0o600)
@@ -124,6 +129,8 @@ class Store:
             "UPDATE calls SET status=?, updated=?, data=? WHERE id=?",
             (status, call["updated_at"], encode(call), call["id"]),
         )
+        if call.get("project_id"):
+            projects._changed(db, call)
         return call
 
     def _refresh(self, db: sqlite3.Connection, call: Call) -> Call:
@@ -135,10 +142,31 @@ class Store:
         return call
 
     def _cleanup(self, db: sqlite3.Connection) -> None:
+        cutoff = self.clock() - RETENTION_DAYS * 86400
+        projects._cleanup(db, cutoff)
+        self._remove_calls(db, before=cutoff)
+
+    def _remove_calls(
+        self, db: sqlite3.Connection, *, before: float | None = None, call_id: str | None = None
+    ) -> int:
+        """Erasing a reply can turn an active project's pending handoff into a gap."""
+        where = "status NOT IN (?,?,?)"
+        args: tuple = ACTIVE
+        if before is not None:
+            where += " AND updated < ?"
+            args += (before,)
+        if call_id is not None:
+            where += " AND id=?"
+            args += (call_id,)
+        if not db.execute(f"SELECT 1 FROM calls WHERE {where} LIMIT 1", args).fetchone():
+            return 0
         db.execute(
-            "DELETE FROM calls WHERE status NOT IN (?,?,?) AND updated < ?",
-            (*ACTIVE, self.clock() - RETENTION_DAYS * 86400),
+            "UPDATE projects SET updated=? WHERE status='active' AND id IN "
+            "(SELECT project_id FROM project_steps WHERE call_id IN "
+            f"(SELECT id FROM calls WHERE {where}))",
+            (self.clock(), *args),
         )
+        return db.execute(f"DELETE FROM calls WHERE {where}", args).rowcount
 
     def _open(self, db: sqlite3.Connection) -> list[Call]:
         rows = db.execute(
@@ -148,7 +176,10 @@ class Store:
         return [call for call in items if call["status"] in ACTIVE]
 
     def _get(self, db: sqlite3.Connection, call_id: str) -> Call:
-        row = db.execute("SELECT data FROM calls WHERE id=?", (text(call_id, "id", 80),)).fetchone()
+        row = db.execute(
+            "SELECT data FROM calls WHERE id=? AND (status IN (?,?,?) OR updated >= ?)",
+            (text(call_id, "id", 80), *ACTIVE, self.clock() - RETENTION_DAYS * 86400),
+        ).fetchone()
         if row is None:
             raise Problem("Call not found or already forgotten.", "missing")
         return self._refresh(db, json.loads(row[0]))
@@ -156,6 +187,25 @@ class Store:
     def get(self, call_id: str) -> Call:
         with self._transaction() as db:
             return self._get(db, call_id)
+
+    def _acknowledge(self, db: sqlite3.Connection, call: Call) -> Call:
+        """A tool client collected a reply. A UI refresh is never a read receipt."""
+        if call["reply"] and not call.get("read_by_agent_at") and not call["receipt"]:
+            call["read_by_agent_at"] = self.clock()
+            call["revision"] += 1
+            # Keep the retention clock and project completion separate from this indicator.
+            db.execute("UPDATE calls SET data=? WHERE id=?", (encode(call), call["id"]))
+        return call
+
+    def collect(self, call_id: str, timeout: int = 0) -> Call:
+        """Wait at most timeout seconds, marking only a returned reply as collected."""
+        number(timeout, "timeout", 0, 120)
+        if timeout:
+            result = self.wait(call_id, timeout)
+            if not result["reply"]:
+                return result
+        with self._transaction() as db:
+            return self._acknowledge(db, self._get(db, call_id))
 
     def is_online(self) -> bool:
         with self._transaction() as db:
@@ -177,6 +227,9 @@ class Store:
         tiny_seconds: int = 5,
         ttl_minutes: int = 1440,
         request_key: str = "",
+        project_id: str = "",
+        step_id: str = "",
+        context: str = "",
     ) -> tuple[Call, bool]:
         """Create or replay a request. The same key cannot change the promised action."""
         step = {
@@ -208,6 +261,14 @@ class Store:
             "ttl_minutes": number(ttl_minutes, "ttl_minutes", 1, 10080),
         }
         key = text(request_key, "request_key", 128, required=False) or None
+        context = text(context, "context", 400, required=False)
+        # An ordinary v1 call must retain the same canonical spec on replay.
+        if project_id != "" or step_id != "":
+            project_id = text(project_id, "project_id", 80)
+            step_id = text(step_id, "step_id", 80)
+            spec.update(project_id=project_id, step_id=step_id)
+        if context:
+            spec["context"] = context
         spec_json = encode(spec)
         with self._transaction() as db:
             self._cleanup(db)
@@ -223,17 +284,23 @@ class Store:
             else:
                 repeat = db.execute(
                     "SELECT data FROM calls WHERE spec=? AND request_key IS NULL "
-                    "AND status IN (?,?,?)",
-                    (spec_json, *ACTIVE),
+                    "AND (? OR status IN (?,?,?))",
+                    (spec_json, bool(project_id), *ACTIVE),
                 ).fetchone()
                 if repeat:
                     return json.loads(repeat[0]), False
             if len(opened) >= CAPACITY:
                 raise Problem("Inbox full. Wait for a response before asking again.", "full")
             now = self.clock()
+            call_id = secrets.token_hex(16)
+            name = projects._bind(db, project_id, step_id, call_id, now) if project_id else ""
             call = {
                 **spec,
-                "id": secrets.token_hex(16),
+                "id": call_id,
+                "project_id": project_id,
+                "project_name": name,
+                "step_id": step_id,
+                "context": context,
                 "mode": "full",
                 "status": "offered",
                 "revision": 1,
@@ -268,7 +335,7 @@ class Store:
 
     def clear_history(self) -> int:
         with self._transaction() as db:
-            return db.execute("DELETE FROM calls WHERE status NOT IN (?,?,?)", ACTIVE).rowcount
+            return self._remove_calls(db)
 
     def act(
         self,
@@ -287,7 +354,7 @@ class Store:
                 raise Problem("This call changed. Refresh before replying.", "stale")
             state = call["status"]
             if event == "forget" and state in TERMINAL:
-                db.execute("DELETE FROM calls WHERE id=?", (call_id,))
+                self._remove_calls(db, call_id=call["id"])
                 return {"forgotten": True}
             if state not in ACTIVE:
                 raise Problem("This call is already closed.", "closed")

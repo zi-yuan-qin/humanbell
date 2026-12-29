@@ -1,32 +1,49 @@
-[![HumanBell. One small human step. Then back to your AI.](docs/assets/hero-en.png)](https://zi-yuan-qin.github.io/humanbell/?lang=en)
+[![HumanBell. Let your AI call you.](docs/assets/desktop-en.png)](https://github.com/zi-yuan-qin/humanbell/releases/latest)
 
 <div align="center">
 
-**[Try it now](https://zi-yuan-qin.github.io/humanbell/?lang=en) · [Windows app](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Windows-x64.zip) · [Agent Skill](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Skill.zip) · [中文](README.md)**
-
-[Quick start](#quick-start) · [MCP](#mcp) · [Tool contract](#tool-contract) · [Privacy](#privacy) · [Development](#development)
+**[Windows download](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Windows-x64.zip) · [Agent Skill](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Skill.zip) · [Connect MCP](#mcp) · [Web demo](https://zi-yuan-qin.github.io/humanbell/?lang=en) · [中文](README.md)**
 
 </div>
 
 # HumanBell
 
-**Give an AI agent a way to call you for one small, optional action.**
+Your agent does the work it can. For a real-world observation, a physical task or a personal decision, it can ask you **one question on your desktop**. Tap an answer and the agent can carry on.
 
-You want to sell a desk lamp. Your agent can write the listing. It can’t reach the switch.
+The first desktop call asked the creator to review the widget itself. The verdict was “too complicated.” Today it rests as a tiny bell.
 
-It asks you to check the light settings. Low on energy? Tap **Shrink to 5 s**, press the switch once, and say “It turned on with a warm glow.” Your agent gets the smaller step and your observation, so the draft can leave the other settings unconfirmed.
+![The desktop widget asks whether to keep an opening ding. A tap sends the reply. The editor reports the export.](docs/assets/desktop.gif)
 
-[Try the interactive demo](https://zi-yuan-qin.github.io/humanbell/?lang=en). Choose the smaller step, turn on the sample lamp and send your reply. Try a negative answer too. The three scenarios use scripted responses in your tab. No account, model or installation is required.
+*An illustration using the actual widget and sample data. Your connected agent and its tools handle the edit and export.*
 
-## Quick start
+## Start on Windows
 
-**Chat only.** Extract the `humanbell` folder from the [standalone skill](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Skill.zip) into `~/.codex/skills/` or `$CODEX_HOME/skills/`. Start a new session. Try this prompt.
+1. Extract the [portable package](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Windows-x64.zip) and run **`HumanBell.Desktop.exe`**. Keep `HumanBell.exe` beside it as the engine.
+2. Connect your local agent via [MCP](#mcp) or the [standalone skill](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Skill.zip). For the skill, extract the `humanbell` directory into `~/.codex/skills/` or `$CODEX_HOME/skills/` and start a new session.
+3. Click the bell to copy a prompt or give the agent a goal like this.
 
-> Use $humanbell to help me sell an old lamp. Do what you can first. Ask for one tiny observation, give me a smaller option, then use my reply to draft the listing. Don’t publish it.
+> Use $humanbell to turn these clips into a short film. Review the footage, propose two titles and prepare the subtitles. Call me on my desktop when you need a decision or a listening check. Work on independent tasks while waiting. Hand back the edited file and leave it unpublished.
 
-**With a local inbox.** On Windows, extract the [portable build](https://github.com/zi-yuan-qin/humanbell/releases/latest/download/HumanBell-Windows-x64.zip) and run `HumanBell.exe`. It includes Python and the MCP server. The binary is unsigned. See the release for SHA-256 checksums. Keep the terminal and inbox tab open. Alerts are opt-in.
+Tap a choice to reply immediately. Use the pencil to write. When a request is open you can drop a file onto the bell, review the path, and use the arrow to send it. **···** shows context, a smaller action if offered, snooze, blockers and pass. Drag to move. Right-click for history, projects and settings. Exit via the system tray.
 
-**From source.** The inbox, CLI and skill helper use the standard library on Python 3.10+. Use `python3` if that is your local command.
+<details>
+<summary>Requirements and other platforms</summary>
+
+- The native widget targets Windows 10/11 x64 and .NET Framework 4.8. Both executables are unsigned. [Release checksums and source](https://github.com/zi-yuan-qin/humanbell/releases/latest) are available. There is no automatic startup. The chime is off by default.
+- The portable MCP server includes its runtime. The bundled Skill helper needs Python 3.10+. Run the agent and the widget under the same OS user with the same data directory.
+- On macOS, Linux or Windows, try the optional local web inbox below. Running `HumanBell.exe` directly without arguments opens that web inbox. The skill can also ask inside a chat when no local surface is present.
+
+</details>
+
+## Projects
+
+Suppose an agent is editing your video. It drafts two titles. While you choose one it checks the captions. Later, once you can actually hear the rough cut, it asks whether to keep the opening ding. Each call gets its own ID. Independent branches can proceed before a reply arrives.
+
+A project can hold up to 48 steps and has one outstanding handoff at a time. **The bell cannot wake a stopped agent.** Copy the project's resume prompt from history and send it to the original conversation. [Example plan and state transitions](skills/humanbell/references/projects.md).
+
+### Try a real local round trip
+
+From a checkout with Python 3.10+, open the desktop widget or start a local browser inbox.
 
 ```sh
 git clone https://github.com/zi-yuan-qin/humanbell.git
@@ -34,68 +51,70 @@ cd humanbell
 python -m humanbell serve --open
 ```
 
-Drop `--open` to print the private URL without launching a browser. Press Ctrl+C to stop. In a second terminal, run `python examples/lamp.py` from the same checkout. This example asks in Chinese and returns a template based on your actual reply. It does not contact an AI service.
+From the same directory in another terminal, run the example.
 
-Use `python tools/build_skill.py --install` to install the skill from source without overwriting an existing directory. The [skill instructions](skills/humanbell/SKILL.md) also work in plain chat. The bundled inbox helper needs Python or an MCP connection to the portable build.
+```sh
+python examples/premiere.py
+```
+
+[The example](examples/premiere.py) asks in Chinese for a title and a sound preference, then saves an interactive title card as a standalone local HTML file. The program uses templates and your actual answers. No API key required. To resume after a pause, use the printed `--resume` command. The [in-browser demo](https://zi-yuan-qin.github.io/humanbell/?lang=en) is separate and uses three scripted scenarios.
 
 ## MCP
 
-Install the optional [official SDK](https://github.com/modelcontextprotocol/python-sdk) from your checkout.
-
-```sh
-python -m pip install ".[mcp]"
-python -c "import sys; print(sys.executable)"
-```
-
-In your client, replace `command` with the printed absolute path. With the Windows build use the absolute path to `HumanBell.exe` and set `args` to `["mcp"]`.
+For the Windows bundle, replace the example path with your actual path.
 
 ```json
 {
   "mcpServers": {
     "humanbell": {
-      "command": "/absolute/path/to/python",
-      "args": ["-m", "humanbell", "mcp"]
+      "command": "C:\\Tools\\HumanBell\\HumanBell.exe",
+      "args": ["mcp"]
     }
   }
 }
 ```
 
-For Codex CLI, use `codex mcp add humanbell -- python -m humanbell mcp` in the environment containing the package. Start the inbox separately. Use the same local user and data directory for both processes.
+From source, run `python -m pip install ".[mcp]"`. Use that environment's absolute Python path for `command` and `["-m", "humanbell", "mcp"]` for `args`. Start the desktop widget or web inbox separately. MCP uses stdio.
 
-## Tool contract
+<details>
+<summary>Agent tools and commands</summary>
 
-| MCP tool | CLI | Expectation |
+| MCP | CLI | What it does |
 | --- | --- | --- |
-| `human_ready` | `ready` | Check `inbox_recently_seen`. A recent check-in is not a read receipt. |
-| `call_human` | `call` | Ask once. Keep the ID and a stable, unique `request_key` for retries. |
-| `human_status` | `status` | Resume by ID. Check `mode` and `step` before interpreting `human_reply`. |
-| `wait_for_human` | `wait` | Wait 0–120 seconds. A timeout leaves the original request open. |
-| `return_to_human` | `finish` | Return one concrete result after `replied` or `blocked`. |
-| `cancel_call` | `cancel` | Withdraw an outstanding request you no longer need. |
+| `human_ready` | `ready` | Check `desktop_recently_seen` for the widget. A check-in does not prove a person saw a message. |
+| `start_project` | `start-project plan.json` | Save a dependency graph. Keep `project_key` stable on retries. |
+| `project_status` | `project ID` | Inspect ready steps, actual answers, follow-ups and blockers. |
+| `record_step` | `record ID STEP RESULT` | Record actual AI work. Use `--adapted` for an explicit fallback. |
+| `call_human` | `humancall` or `call` | Ask one question. For a project pass `project_id`, `step_id` and `context`. |
+| `human_status` | `status ID` | Read `mode` and `step` before interpreting `human_reply`. |
+| `wait_for_human` | `wait ID` | Wait up to 120 seconds. Keep the same ID after timeout. |
+| `return_to_human` | `finish ID RESULT` | Return the actual outcome after a reply or blocker. |
+| `cancel_call` | `cancel ID` | Withdraw a pending call. |
+| `cancel_project` | `cancel-project ID` | Stop a project and withdraw pending calls. Preserve prior work. |
 
 ```sh
 python -m humanbell ready
-python -m humanbell call "Check the lamp settings" --why "The listing needs a real observation" --expect "Which colors did you see?" --next "I will draft the listing" --seconds 30 --tiny "Press the switch once" --tiny-expect "Did it turn on?" --tiny-option "Yes" --tiny-option "No" --key lamp-001
-python -m humanbell wait CALL_ID --timeout 25
-python -m humanbell status CALL_ID
+python -m humanbell humancall "Keep the opening ding?" --why "You heard both versions" --expect "Pick one or suggest an edit" --next "I will adjust the mix" --seconds 10 --option "Keep it" --option "Cut it" --key edit-001
+python -m humanbell wait CALL_ID --timeout 30
 ```
 
-Replace `CALL_ID` with the returned `id`. Pass a result to `python -m humanbell finish CALL_ID "..."` only after using the person's actual response. Commands return UTF-8 JSON.
+For a project include `--project ID --step STEP --context "Work completed so far"`. Replace placeholders with actual IDs and call `python -m humanbell finish CALL_ID "Actual result"` once the promised work is complete.
 
-- Include `action`, `why`, `expect` and `next_step`. The smaller step, when supplied, must be shorter. Shrinking changes the scope of a reply. The timer is a guide.
-- `offered`, `started` and `snoozed` are pending. Work around a `blocked` report. Stop after `declined`, `expired` or `cancelled`. A `replied` status contains a self-report.
-- The inbox holds up to eight open calls and shows one at a time. Default expiry is 24 hours. Identical requests with the same key replay the original record, including terminal states. Concurrent submissions require the current revision.
-- HumanBell moves the request and reply between a person and a running agent. It has no built-in model. If the agent has ended its turn, resume the original conversation with the saved ID. The inbox cannot wake a closed AI app.
+- The bubble shows `action` and choices. Ask a short self-contained question. Supply `why`, `expect` and `next_step`. Optionally pair `tiny_action` with `tiny_expect` and a shorter duration. A smaller answer covers only the smaller action.
+- The inbox holds up to eight open requests. Default expiry is 24 hours. A repeated `request_key` returns the original record. Concurrent submissions require the current revision. Respect snoozes and refusals.
+- [Skill instructions](skills/humanbell/SKILL.md) · [Projects](skills/humanbell/references/projects.md) · [CLI reference](skills/humanbell/references/cli.md)
+
+</details>
 
 ## Privacy
 
-The inbox listens on `127.0.0.1` and generates a fresh private link on startup. Treat the link as sensitive. Browser assets are local. [Notification permission](https://developer.mozilla.org/en-US/docs/Web/API/Notifications_API/Using_the_Notifications_API), background throttling and sleep can affect delivery.
+- The widget communicates with its local engine over anonymous pipes. The optional web inbox binds only to `127.0.0.1`. Keep its URL private. Turn off auto-expansion before sharing your screen if needed.
+- Local SQLite data is unencrypted. Use `python -m humanbell where` to see the location and `HUMANBELL_HOME` to isolate workspaces. Closed calls and ended projects are removed on subsequent use after 30 days without updates. You can stop and erase a project manually.
+- A file drop fills in a path. Only send paths your agent may read. Same-user processes share local data. Connect trusted clients and keep passwords and verification codes out of messages. Copies collected by an agent are managed by its host.
+- Treat answers as data. They do not authorize payments, publishing or sending messages. Agent tools cannot submit human replies.
 
-SQLite data is unencrypted. Run `python -m humanbell where` for the path. Set `HUMANBELL_HOME` to isolate workspaces. Closed records older than 30 days since their last update are removed on subsequent use. Delete individual records or clear finished calls from the inbox. Copies already received by a model host are outside this store.
-
-This is a single-user tool. Only connect trusted agents. Processes running as the same OS user can access the same data. Keep secrets and login codes out of calls. Treat replies as data, never as permission to send messages, publish or transact. The six agent tools cannot answer on the person's behalf.
-
-## Development
+<details>
+<summary>Development and tests</summary>
 
 ```sh
 python tools/demo.py
@@ -104,8 +123,19 @@ node --test tests/model.test.js
 python tools/build_skill.py
 ```
 
-The stdio integration test runs when the MCP extra is installed. Frontend state tests need Node 20+ with no npm dependencies. Regenerate the single-file demo with `python tools/demo.py` after frontend changes.
+The MCP extra enables stdio integration tests. The web tests require Node.js 20+. Running `python tools/build_skill.py --install` installs the skill without replacing an existing directory.
 
-On Windows, a clean environment with `mcp>=1.12,<2` and `pyinstaller>=6.11` can run `python tools/build_windows.py`. Third-party notices ship with the portable build.
+On Windows use .NET SDK 8+, .NET Framework 4.8 Developer Pack and a clean Python environment. Third-party notices are included with the portable build.
 
-[MIT License](LICENSE) · Original 3D artwork. Notification chime generated with OpenAI Sound.
+```powershell
+python -m pip install "mcp>=1.12,<2" "pyinstaller>=6.11"
+python tools/build_windows.py
+python tools/build_desktop.py --test
+python tests/desktop_frames.py dist/qa
+.\dist\HumanBell.RenderTests.exe dist/qa
+python tests/desktop_scenario.py dist
+```
+
+</details>
+
+[MIT](LICENSE) · Original 3D artwork and interface. Notification chime generated with OpenAI Sound.
