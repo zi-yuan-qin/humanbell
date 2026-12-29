@@ -14,7 +14,7 @@ def build() -> str:
         mime = "image/svg+xml" if name.endswith(".svg") else "image/webp"
         return f"data:{mime};base64," + base64.b64encode((WEB / name).read_bytes()).decode()
 
-    resources = {name: data(name) for name in ("bell.svg", "mascot.webp", "off.webp", "on.webp")}
+    resources = {name: data(name) for name in ("bell.svg", "mascot.webp")}
     html = (WEB / "index.html").read_text(encoding="utf8")
     html = html.replace('data-mode="local"', 'data-mode="demo"')
     html = html.replace('href="bell.svg"', f'href="{resources["bell.svg"]}"')

@@ -25,6 +25,7 @@ namespace HumanBell {
             (obj.Get(key) as IEnumerable ?? new object[0]).OfType<Map>();
         internal static string[] Strings(this Map obj, string key) =>
             (obj.Get(key) as IEnumerable ?? new object[0]).OfType<string>().ToArray();
+        internal static bool Field(this Map c) => c.S("kind")=="activity";
         internal static bool Active(this Map c) =>
             c.S("status") is "offered" or "started" or "snoozed";
         internal static bool Waiting(this Map c) => c.S("status") is "offered" or "started";

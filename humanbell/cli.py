@@ -8,8 +8,8 @@ import sqlite3
 import sys
 from pathlib import Path
 
-from . import __version__, projects
-from .agent import readiness, ring
+from . import __version__, activities, projects
+from .agent import delegate, readiness, ring
 from .core import Problem, Store, encode, home, number, public_result
 
 
@@ -24,7 +24,35 @@ def parser() -> argparse.ArgumentParser:
     serve.add_argument("--open", action="store_true", help="Open the inbox in your default browser")
     sub.add_parser("ready", help="Check for a recent inbox heartbeat without reading any calls")
     sub.add_parser("mcp", help="Run an MCP server on stdio (requires the mcp extra)")
-    call = sub.add_parser("call", aliases=["humancall"], help="Offer one action to the person")
+    field = sub.add_parser(
+        "humancall", help="Hand over an interview, negotiation, visit or other real-world task"
+    )
+    field.add_argument("action", help="The job the person will do in the world")
+    field.add_argument(
+        "--why", required=True, help="Why this needs this person's presence or relationship"
+    )
+    brief = field.add_mutually_exclusive_group(required=True)
+    brief.add_argument("--brief", help="Prepared talking points, agenda or field instructions")
+    brief.add_argument("--brief-file", help="A UTF-8 text file with the brief")
+    field.add_argument(
+        "--expect", required=True, help="The concrete outcome or material to bring back"
+    )
+    field.add_argument(
+        "--next", dest="next_step", required=True, help="What you will produce using the outcome"
+    )
+    field.add_argument("--pocket", default="", help="Optional short field note for offline use")
+    field.add_argument("--context", default="")
+    field.add_argument("--project", dest="project_id", default="")
+    field.add_argument("--step", dest="step_id", default="")
+    field.add_argument("--days", type=int, default=30, help="Inactivity window, 1–365 days")
+    field.add_argument("--key", dest="request_key", default="")
+    advice = sub.add_parser(
+        "assist", help="Respond to a specific request for help without ending the task"
+    )
+    advice.add_argument("id")
+    advice.add_argument("question_id", type=int)
+    advice.add_argument("advice")
+    call = sub.add_parser("call", help="Legacy quick question, use humancall for real-world tasks")
     call.add_argument("action")
     call.add_argument("--project", dest="project_id", default="", help="Existing project ID")
     call.add_argument("--step", dest="step_id", default="", help="Human step in the project")
@@ -56,6 +84,7 @@ def parser() -> argparse.ArgumentParser:
             p.add_argument("result")
         if cmd == "wait":
             p.add_argument("--timeout", type=int, default=25)
+            p.add_argument("--after", type=int, help="Return early on a change after this revision")
     start = sub.add_parser("start-project", help="Start or resume an idempotent project")
     start.add_argument("plan", help="UTF-8 JSON plan path, or - for standard input")
     for cmd in ("project", "record", "cancel-project"):
@@ -107,7 +136,26 @@ def main(argv: list[str] | None = None) -> int:
         elif command in ("call", "humancall"):
             params = vars(args).copy()
             params.pop("command")
-            result = ring(store, **params)
+            if command == "humancall":
+                file = params.pop("brief_file")
+                if file is not None:
+                    try:
+                        with Path(file).open("rb") as stream:
+                            data = stream.read(21001)
+                        if len(data) > 21000:
+                            raise Problem("Brief file is too large.")
+                        params["brief"] = (
+                            data.decode("utf-8-sig").replace("\r\n", "\n").replace("\r", "\n")
+                        )
+                        if not params["brief"].strip():
+                            raise Problem("The brief is empty.")
+                    except UnicodeError as exc:
+                        raise Problem("Use UTF-8 text for the brief.") from exc
+                result = delegate(store, **params)
+            else:
+                result = ring(store, **params)
+        elif command == "assist":
+            result = public_result(activities.assist(store, args.id, args.question_id, args.advice))
         elif command == "start-project":
             try:
                 if args.plan == "-":
@@ -135,7 +183,7 @@ def main(argv: list[str] | None = None) -> int:
         elif command == "status":
             result = public_result(store.collect(args.id))
         elif command == "wait":
-            result = public_result(store.collect(args.id, args.timeout))
+            result = public_result(store.collect(args.id, args.timeout, args.after))
         elif command == "finish":
             result = public_result(store.finish(args.id, args.result))
         else:

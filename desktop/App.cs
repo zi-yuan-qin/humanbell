@@ -13,10 +13,10 @@ using Map = System.Collections.Generic.Dictionary<string, object>;
 
 [assembly:AssemblyTitle("HumanBell · Desktop")]
 [assembly:AssemblyProduct("HumanBell")]
-[assembly:AssemblyDescription("One small human step, then back to your AI.")]
+[assembly:AssemblyDescription("Real-world work for humans, context and follow-through for agents.")]
 [assembly:AssemblyCompany("HumanBell")]
-[assembly:AssemblyVersion("1.1.0.0")]
-[assembly:AssemblyFileVersion("1.1.0.0")]
+[assembly:AssemblyVersion("1.2.0.0")]
+[assembly:AssemblyFileVersion("1.2.0.0")]
 
 namespace HumanBell {
     internal sealed class Host : Window {
@@ -144,6 +144,7 @@ namespace HumanBell {
             closed=true;
             Microsoft.Win32.SystemEvents.DisplaySettingsChanged-=OnDisplayChanged;
             tray.Visible=false; tray.Dispose();
+            widget.PersistNotes();
             channel.Dispose();
             base.OnClosed(e);
         }

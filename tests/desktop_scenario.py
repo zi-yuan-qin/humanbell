@@ -78,7 +78,7 @@ def main(dist: Path, skill_path: Path) -> None:
             process.stdin.write(json.dumps(msg, ensure_ascii=False) + "\n")
             process.stdin.flush()
 
-        def see(identifier, status=None, mode=None):
+        def see(identifier, status=None, mode=None, phase=None):
             def pick(state):
                 return next(
                     (
@@ -87,6 +87,7 @@ def main(dist: Path, skill_path: Path) -> None:
                         if c["id"] == identifier
                         and (not status or c["status"] == status)
                         and (not mode or c["mode"] == mode)
+                        and (not phase or c.get("phase") == phase)
                     ),
                     None,
                 )
@@ -124,7 +125,7 @@ def main(dist: Path, skill_path: Path) -> None:
 
             def ask(sid):
                 return agent(
-                    "humancall",
+                    "call",
                     "看看效果",
                     "--context",
                     "有两个开头。",
@@ -184,6 +185,44 @@ def main(dist: Path, skill_path: Path) -> None:
             print(
                 "Six steps, concurrent progress, two human calls, tiny, snooze, blocker, receipt: OK"
             )
+            delegated = agent(
+                "humancall",
+                "和场地方谈活动报价",
+                "--why",
+                "需要到现场谈条件",
+                "--brief",
+                "先看空间，再问全包价和超时费。",
+                "--expect",
+                "带回报价和限制",
+                "--next",
+                "更新预算",
+                "--pocket",
+                "30 人，问场租和设备费用。",
+                "--key",
+                "venue",
+            )
+            cid = delegated["id"]
+            task = see(cid, "offered")
+            assert task["kind"] == "activity" and task.get("pocket_code")
+            action(task, "waiting", "约好明天见面。")
+            pending = see(cid, "started", phase="waiting_external")
+            progress = agent("wait", cid, "--after", str(task["revision"]), "--timeout", "2")
+            assert progress["updates"][-1]["event"] == "waiting" and not progress["terminal"]
+            action(pending, "question", "对方报 1200 元，还有哪些遗漏？")
+            see(cid, "started", phase="needs_help")
+            asked = agent("wait", cid, "--timeout", "2")
+            assert asked["question_id"] == 2 and not asked["human_reply"]
+            agent("assist", cid, "2", "问清投影是否包含在内。")
+            advised = see(cid, "started", phase="assisted")
+            assert advised["updates"][-1]["by"] == "agent"
+            action(advised, "reply", "周六有空，场租 1200 元，另收 300 元投影费。")
+            see(cid, "replied", phase="delivered")
+            delivered = agent("wait", cid, "--timeout", "2")
+            assert delivered["terminal"] and "投影费" in delivered["human_reply"]
+            assert "pocket_code" not in delivered
+            agent("finish", cid, "合计 1500 元，30 人每人 50 元。")
+            assert "1500" in see(cid, "replied", phase="returned")["receipt"]
+            print("Local protected drafts, brief, QR, waiting, help, advice, delivery, receipt: OK")
         finally:
             if process.poll() is None:
                 process.stdin.write("quit\n")

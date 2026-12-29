@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from humanbell import activities, agent
 from humanbell.core import Store
 from humanbell.webserver import ASSETS, Inbox
 
@@ -72,6 +73,15 @@ class InboxTests(unittest.TestCase):
             self.send("/api/act", {}, {"Authorization": self.headers["Authorization"]})[0], 403
         )
 
+    def test_early_rejection_keeps_the_error_readable(self):
+        for missing in ("Origin", "Authorization"):
+            headers = {k: v for k, v in self.headers.items() if k != missing}
+            for size in (2, 9000, 32000):
+                status, _, data = self.send("/api/act", b"x" * size, headers)
+                self.assertEqual(status, 403)
+                self.assertEqual(json.loads(data)["error"], "unauthorized")
+        self.assertEqual(self.store.get(self.c["id"]), self.c)
+
     def test_inbox_flow_and_stale_tab(self):
         status, _, data = self.send("/api/inbox")
         self.assertEqual(status, 200)
@@ -98,6 +108,47 @@ class InboxTests(unittest.TestCase):
         )
         self.assertEqual(code, 200)
         self.assertEqual(json.loads(data)["calls"][0]["status"], "cancelled")
+
+    def test_fieldwork_round_trip_and_full_size_utf8_result(self):
+        call = agent.delegate(
+            self.store,
+            action="访谈",
+            why="需要听到本人经历",
+            brief="先取得同意。",
+            expect="带回匿名原话",
+            next_step="整理访谈卡",
+            pocket="听经历，记原话。",
+        )
+        cid = call["id"]
+
+        def post(revision, event, value):
+            body = json.dumps(
+                {"id": cid, "revision": revision, "event": event, "value": value},
+                ensure_ascii=False,
+            ).encode("utf8")
+            code, _, data = self.send("/api/act", body)
+            return code, json.loads(data)
+
+        self.assertEqual(post(1, "reply", "收到。")[1]["error"], "need_outcome")
+        code, state = post(1, "waiting", "在等回复")
+        self.assertEqual(code, 200)
+        self.assertEqual(state["phase"], "waiting_external")
+        self.assertIsNone(state["reply"])
+        state = post(2, "question", "对方不愿留姓名怎么办？")[1]
+        activities.assist(self.store, cid, state["question_id"], "保持匿名。")
+        stale = post(3, "reply", "迟到的旧消息")
+        self.assertEqual(stale[0], 409)
+        snapshot = json.loads(self.send("/api/inbox")[2])
+        current = next(c for c in snapshot["calls"] if c["id"] == cid)
+        self.assertEqual(current["phase"], "assisted")
+        self.assertEqual(len(current["updates"]), 3)
+        self.assertNotIn("pocket_code", current)
+        outcome = "匿名笔记" * 2000
+        self.assertEqual(post(current["revision"], "reply", outcome)[0], 200)
+        self.assertEqual(self.store.collect(cid)["reply"], outcome)
+        self.store.finish(cid, "访谈卡已生成")
+        final = json.loads(self.send("/api/inbox")[2])
+        self.assertEqual(next(c for c in final["calls"] if c["id"] == cid)["phase"], "returned")
 
     def test_bad_input_does_not_change_state(self):
         for data in (

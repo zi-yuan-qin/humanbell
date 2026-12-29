@@ -35,7 +35,12 @@
     }
   };
   const params = new URLSearchParams(location.search);
-  let lang = params.get("lang") === "en" ? "en" : readPref("lang") === "en" ? "en" : "zh";
+  let lang =
+    params.get("lang") === "en"
+      ? "en"
+      : readPref("lang") === "en"
+        ? "en"
+        : "zh";
   const t = (zh, en) => (lang === "zh" ? zh : en);
   const icons = {
     clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
@@ -49,7 +54,8 @@
     bell: '<path d="M9 20q3 4 6 0M4 17h16l-2-3V9a6 6 0 0 0-12 0v5Z"/>',
     mute: '<path d="M9 20q3 4 6 0M6 7a6 6 0 0 1 12 2v4M6 10v4l-2 3h13M3 3l18 18"/>',
   };
-  const icon = (name) => `<svg viewBox="0 0 24 24" class="icon" aria-hidden="true">${icons[name]}</svg>`;
+  const icon = (name) =>
+    `<svg viewBox="0 0 24 24" class="icon" aria-hidden="true">${icons[name]}</svg>`;
   const btn = (id, content, cls = "link", extra = "") =>
     `<button type="button" data-action="${id}" class="${cls}" ${extra}>${content}</button>`;
   const external = (url, content, cls = "") =>
@@ -60,12 +66,16 @@
   let skew = 0;
   const now = () => realNow() + (demo ? 0 : skew);
   const clock = (stamp) =>
-    new Date(stamp * 1000).toLocaleTimeString(lang === "zh" ? "zh-CN" : "en-US", {
-      hour: "2-digit",
-      minute: "2-digit",
-      hour12: false,
-    });
-  const title = () => t("HumanBell · 叮你一下", "HumanBell · One small action");
+    new Date(stamp * 1000).toLocaleTimeString(
+      lang === "zh" ? "zh-CN" : "en-US",
+      {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      },
+    );
+  const title = () =>
+    t("HumanBell · 有些事，得你出面", "HumanBell · Some work needs you");
   let token = "";
   if (!hosted) {
     token = location.hash.slice(1) || readPref("session") || "";
@@ -76,7 +86,6 @@
   }
   let demo = hosted;
   let scene = 0,
-    light = false,
     committing = false,
     online = null,
     ticket = 0;
@@ -90,7 +99,6 @@
     notices = false,
     ping,
     toastTimer,
-    demoTimer,
     lastFocus;
   let sample = null;
   const drafts = new Map();
@@ -108,7 +116,8 @@
       el.textContent = "";
     }, 3700);
   };
-  const draftKey = (c) => c.id + ":" + c.mode + (blocking ? ":block" : ":answer");
+  const draftKey = (c) =>
+    c.id + ":" + c.mode + (blocking ? ":block" : ":answer");
   const label = (status) =>
     ({
       offered: t("等你接手", "Offered"),
@@ -122,8 +131,8 @@
     })[status];
   const prompt = () =>
     t(
-      "用 $humanbell 帮我把一件拖着的事开个头。先做你能做的，轮到我时只叫我做一个 30 秒能完成的动作，再给我一个 5 秒的选择。拿到我的回复后，你接着做，把结果送回来。",
-      "Use $humanbell to help me start something I’ve been putting off. Do your part first, give me one 30-second action with a 5-second fallback, then use my reply and return the result.",
+      "用 $humanbell 推进这个项目。先做你能做的。需要我出面沟通、实地走访或亲手操作时，用 humancall 把这件工作连同提纲和要带回的结果交给我。中途可以给我建议，拿到真实结果后继续完成项目。我的目标是",
+      "Use $humanbell for this project. Do your part first. Use humancall for conversations or fieldwork that need me. Prepare the brief, answer questions along the way and continue with my actual findings. My goal is ",
     );
 
   function header() {
@@ -136,13 +145,19 @@
           : t("连接中", "Connecting");
     const toggle = demo
       ? hosted
-        ? external(source, '<span class="github-text">GitHub</span>' + icon("external"), "row")
+        ? external(
+            source,
+            '<span class="github-text">GitHub</span>' + icon("external"),
+            "row",
+          )
         : btn("leave", t("回收件箱", "Inbox"))
       : btn(
           "notify",
           icon(notices ? "bell" : "mute") +
             '<span class="optional">' +
-            (notices ? t("提醒已开", "Alerts on") : t("开启提醒", "Enable alerts")) +
+            (notices
+              ? t("提醒已开", "Alerts on")
+              : t("开启提醒", "Enable alerts")) +
             "</span>",
           "row",
           `aria-label="${t("声音与提醒", "Sound and alerts")}" aria-pressed="${notices}"`,
@@ -152,13 +167,140 @@
       <nav aria-label="${t("工具", "Tools")}">${toggle}${btn("lang", t("EN", "中文"), "lang")}</nav></div></header>`;
   }
 
+  let view = "",
+    record = "progress",
+    amounts = { rent: "", equipment: "" };
+  const demoStates = new Map();
+  const dispatches = () => ({
+    progress: t("进展", "Progress"),
+    waiting: t("等回复", "Waiting"),
+    question: t("求助", "Ask AI"),
+    reply: t("交结果", "Deliver"),
+    advice: demo ? t("示例建议", "Example tip") : t("AI 建议", "From AI"),
+  });
+  function fieldIntro(c) {
+    const delivered = c.status === "replied";
+    const heading = delivered
+      ? c.receipt
+        ? t("这是交回的成果", "Here’s the result")
+        : t("等 AI 接手", "Back to AI")
+      : t("有些事，得你出面", "Some work needs you");
+    const sub = demo
+      ? t(
+          "试着接手一件现场工作，带回你谈到的条件或亲眼看到的情况。演示只在本页运行。",
+          "Try a real-world assignment. Bring back the terms you negotiated or what you saw. The demo runs on this page.",
+        )
+      : t(
+          "带着 AI 准备的提纲出发。中途可以求助，回来后交成果。",
+          "Take the brief. Ask for support along the way. Bring back what happened.",
+        );
+    const switches = demo
+      ? `<div class="scenes" role="group" aria-label="${t("切换场景", "Scenes")}">${M.scenes.map((s, i) => btn("scene", esc(s[lang].name), "", `aria-pressed="${scene === i}" data-scene="${i}"`)).join("")}</div>`
+      : "";
+    return `<div class="intro"><div class="aside-copy"><div class="kicker">HUMANCALL / ${delivered ? "RETURN" : "FIELD"}</div><h1>${heading}<em>${t("。", ".")}</em></h1><p>${sub}</p></div><figure class="art bell"><img alt="" src="${path("mascot.webp")}"></figure>${switches}</div>`;
+  }
+  function timeline(c) {
+    if (!c.updates?.length) return "";
+    return `<details class="log"><summary>${t("往来记录", "Field journal")} · ${c.updates.length}</summary>${[
+      ...c.updates,
+    ]
+      .reverse()
+      .map(
+        (u) =>
+          `<div class="note"><b>${dispatches()[u.event]} · ${esc(new Date(u.at * 1000).toLocaleString(lang === "zh" ? "zh-CN" : "en-GB"))}</b><p class="prose" dir="auto">${esc(u.text)}</p></div>`,
+      )
+      .join("")}</details>`;
+  }
+  function fieldCard(c) {
+    const status = {
+      working: t("进行中", "In progress"),
+      waiting_external: t("等对方回复", "Waiting for a response"),
+      needs_help: t("等 AI 帮忙", "Waiting for AI"),
+      assisted: demo
+        ? t("示例建议", "Example tip")
+        : t("AI 来信", "AI responded"),
+    }[c.phase];
+    const title = `<div class="dotlabel">${esc(status || c.project_name || "HumanCall")}</div><h2 tabindex="-1">${esc(c.step.action)}</h2>`;
+    const last = c.updates?.at(-1);
+    const lead = last
+      ? `<p class="quote" dir="auto">${esc(last.text)}</p>`
+      : `<p class="prose" dir="auto">${esc(c.context || c.why)}</p>`;
+    const sendBack = btn("close-view", t("返回任务", "Back to task"));
+    if (view === "brief")
+      return (
+        title +
+        `<div class="prose brief" dir="auto">${esc(c.brief)}</div><div class="return">${esc(c.step.expect)}</div>
+      <div class="actions">${btn("copy-brief", icon("copy") + t("复制提纲", "Copy brief"), "btn secondary")}
+      ${c.status === "offered" ? btn("start", t("我去办", "Start this assignment"), "btn primary") : btn("write", t("写记录", "Write a note"), "btn primary")}</div><div class="trail">${sendBack}</div>`
+      );
+    if (view === "write") {
+      const isFinal = record === "reply";
+      const question = {
+        progress: t("做到哪里了？", "What have you done so far?"),
+        waiting: t(
+          "在等谁，何时再联系？",
+          "Who are you waiting on? When will you follow up?",
+        ),
+        question: t(
+          "遇到了什么？想请 AI 怎么帮？",
+          "What happened? How can your agent help?",
+        ),
+        reply: c.step.expect,
+      }[record];
+      const modes = ["progress", "waiting", "question", "reply"]
+        .map((d) =>
+          btn(
+            "mode",
+            dispatches()[d],
+            "",
+            `data-mode="${d}" aria-pressed="${record === d}"`,
+          ),
+        )
+        .join("");
+      const priceFields =
+        demo && scene === 0 && isFinal
+          ? `<div class="prices"><label>${t("场租（元）", "Room (¥)")}<input data-fee="rent" inputmode="decimal" maxlength="11" value="${esc(amounts.rent)}" placeholder="${t("待确认", "Unknown")}"></label>
+        <label>${t("设备另收（元）", "Equipment extra (¥)")}<input data-fee="equipment" inputmode="decimal" maxlength="11" value="${esc(amounts.equipment)}" placeholder="${t("已含请填 0", "0 if included")}"></label></div>`
+          : "";
+      const hint =
+        isFinal && demo ? c.hint : t("写下现场情况…", "Your observations…");
+      return (
+        title +
+        `<div class="answer"><div class="scenes modes" role="group" aria-label="${t("记录类型", "Type of note")}">${modes}</div>
+        <label for="answer">${esc(question)}</label><textarea id="answer" rows="3" maxlength="${isFinal ? 8000 : 3000}" dir="auto" placeholder="${esc(hint)}">${esc(drafts.get(draftKey(c)) || "")}</textarea>${priceFields}
+        <span id="feedback" role="alert"></span>${btn("send", (isFinal ? t("交回实际结果", "Deliver outcome") : t("发送并保留任务", "Send and keep open")) + icon("arrow"), "btn primary")}</div>
+        <div class="trail">${sendBack}</div>`
+      );
+    }
+    const note = drafts.has(draftKey(c))
+      ? t("继续写", "Continue note")
+      : t("写记录", "Write a note");
+    const resume =
+      !demo && c.phase === "needs_help"
+        ? btn("resume", t("复制续接指令", "Copy resume prompt"))
+        : "";
+    return (
+      title +
+      lead +
+      `<p class="expect">${esc(c.step.expect)}</p>
+    <div class="field-actions">${btn("brief", t("带上提纲", "Take the brief"), "btn " + (last ? "secondary" : "primary"))}
+      ${btn("write", note, "btn " + (last ? "primary" : "secondary"))}</div>
+    <div class="return"><b>AI</b><span>${esc(c.next_step)}</span></div>${timeline(c)}
+    <div class="trail">${resume}${!demo && c.expires_at - now() > 600 ? btn("snooze", t("稍后提醒", "Snooze")) : ""}${btn("decline", t("先不接", "Decline"))}</div>`
+    );
+  }
+
   function intro(c) {
+    if (c?.kind === "activity") return fieldIntro(c);
     const idle = !c;
     const sleep = c?.status === "snoozed";
     const done = c && !M.active(c);
     const tiny = c?.mode === "tiny";
     let heading = t("轮到你了", "Your turn");
-    let sub = t("只做这一件，剩下的交给 AI。", "One small action. Your agent takes it from there.");
+    let sub = t(
+      "只做这一件，剩下的交给 AI。",
+      "One small action. Your agent takes it from there.",
+    );
     let tag = "01 / CALL HUMAN";
     if (idle) {
       tag = "HUMANBELL / READY";
@@ -167,64 +309,49 @@
         "收件箱开着就好。有事需要你时，AI 会把它放到这里。",
         "Leave this inbox open. Your agent can drop a request here when it needs you.",
       );
-    } else if (sleep || ["declined", "cancelled", "expired"].includes(c.status)) {
+    } else if (
+      sleep ||
+      ["declined", "cancelled", "expired"].includes(c.status)
+    ) {
       tag = "ON YOUR TERMS";
       heading = t("按你的节奏", "At your pace");
       sub = t("你可以先忙自己的。", "Take the time you need.");
     } else if (done) {
       tag = "03 / BACK TO AI";
-      heading = c.receipt ? t("接力完成", "Back to you") : t("交给 AI 了", "Handed back");
+      heading = c.receipt
+        ? t("接力完成", "Back to you")
+        : t("交给 AI 了", "Handed back");
       sub = c.receipt
-        ? t("这就是刚才那一步换来的结果。", "Here’s what that little step unlocked.")
+        ? t(
+            "这就是刚才那一步换来的结果。",
+            "Here’s what that little step unlocked.",
+          )
         : t(
             "回复已经收好。智能体读取后，就能接着做。",
             "The reply is saved. An active agent can pick it up and continue.",
           );
     } else if (tiny || c.status === "started") {
       tag = "02 / YOUR MOVE";
-      heading = tiny ? t("只做这一小步", "Just this bit") : t("慢慢来", "Take your time");
-      sub = t("用时只是参考。你随时可以停下来。", "The timer is a guide. You can stop anytime.");
+      heading = tiny
+        ? t("只做这一小步", "Just this bit")
+        : t("慢慢来", "Take your time");
+      sub = t(
+        "用时只是参考。你随时可以停下来。",
+        "The timer is a guide. You can stop anytime.",
+      );
     }
-    if (demo && !done && !sleep && !tiny && c.status === "offered") {
-      sub = [
-        t(
-          "AI 要帮你卖掉这盏灯。它会写文案，够不着开关。",
-          "Your agent can write the listing. It can’t reach the switch.",
-        ),
-        t(
-          "第一句最难写。给 AI 一个真实片段，让它帮你起头。",
-          "One real detail can get your weekly update started.",
-        ),
-        t(
-          "开头有两个版本，只有你知道哪句说起来顺口。",
-          "Two opening lines. Which one feels right in your voice?",
-        ),
-      ][scene];
-    }
-    const lamp = demo && scene === 0;
-    const art = lamp
-      ? `<figure class="art">
-      <button type="button" class="lamp" data-action="light" aria-pressed="${light}">
-        <img alt="" src="${path("off.webp")}"><img alt="" class="warm" src="${path("on.webp")}">
-        <span class="lamp-label">${icon("power")}<span id="light-label">${light ? t("模拟关灯", "Turn off") : t("模拟开灯", "Turn on")}</span></span>
-      </button></figure>`
-      : `<figure class="art bell"><img alt="" src="${path("mascot.webp")}"></figure>`;
-    const switches = demo
-      ? `<div class="scenes" role="group" aria-label="${t("切换场景", "Change scene")}">${M.scenes
-          .map((s, i) =>
-            btn("scene", esc(s[lang][0]), "", `aria-pressed="${scene === i}" data-scene="${i}"`),
-          )
-          .join("")}</div>`
-      : "";
+    const art = `<figure class="art bell"><img alt="" src="${path("mascot.webp")}"></figure>`;
     return `<div class="intro"><div class="aside-copy"><div class="kicker">${tag}</div>
-        <h1>${heading}<em>${t("。", ".")}</em></h1><p>${sub}</p></div>${art}${switches}</div>`;
+        <h1>${heading}<em>${t("。", ".")}</em></h1><p>${sub}</p></div>${art}</div>`;
   }
 
   function field(c, step) {
     const draft = drafts.get(draftKey(c)) || "";
-    const hint = blocking ? t("哪里卡住了？", "What’s in the way?") : step.expect;
+    const hint = blocking
+      ? t("哪里卡住了？", "What’s in the way?")
+      : step.expect;
     const placeholder = blocking
-      ? t("比如，灯不在手边", "For example, the lamp isn’t here")
+      ? t("比如，暂时联系不上对方", "For example, I can’t reach them yet")
       : step.options.length
         ? t("也可以直接写一句…", "Or write your own…")
         : t("一句话就好…", "One short reply is enough…");
@@ -232,7 +359,12 @@
       !blocking && step.options.length
         ? `<div class="options">${step.options
             .map((o, i) =>
-              btn("option", esc(o), "option", `data-index="${i}" aria-pressed="${o === draft}"`),
+              btn(
+                "option",
+                esc(o),
+                "option",
+                `data-index="${i}" aria-pressed="${o === draft}"`,
+              ),
             )
             .join("")}</div>`
         : "";
@@ -244,6 +376,7 @@
   }
 
   function actionCard(c) {
+    if (c.kind === "activity") return fieldCard(c);
     const s = M.step(c),
       running = c.status === "started",
       editing = running || answering || blocking;
@@ -257,7 +390,11 @@
       c.mode === "full" && c.tiny && !blocking
         ? btn(
             "shrink",
-            icon("shrink") + t("缩成 " + c.tiny.seconds + " 秒", "Shrink to " + c.tiny.seconds + " s"),
+            icon("shrink") +
+              t(
+                "缩成 " + c.tiny.seconds + " 秒",
+                "Shrink to " + c.tiny.seconds + " s",
+              ),
             editing ? "link accent" : "btn secondary",
           )
         : "";
@@ -269,11 +406,17 @@
     const links = blocking
       ? btn("back", t("返回任务", "Back to step"))
       : (editing ? smaller : btn("answer", t("已有答案", "Reply now"))) +
-        (c.expires_at - now() > 600 ? btn("snooze", t("10 分钟后", "In 10 min")) : "") +
+        (c.expires_at - now() > 600
+          ? btn("snooze", t("10 分钟后", "In 10 min"))
+          : "") +
         btn("block", t("卡住了", "Stuck")) +
         btn("decline", t("先不做", "Pass"));
-    const project = c.project_name ? `<p class="note">${esc(c.project_name)}</p>` : "";
-    const done = c.context ? `<p class="quote">${t("已完成 · ", "Completed · ")}${esc(c.context)}</p>` : "";
+    const project = c.project_name
+      ? `<p class="note">${esc(c.project_name)}</p>`
+      : "";
+    const done = c.context
+      ? `<p class="quote">${t("已完成 · ", "Completed · ")}${esc(c.context)}</p>`
+      : "";
     return `${project}<div class="split"><div class="dotlabel">${titleText}</div>${eta}</div>
       <h2 tabindex="-1">${esc(s.action)}</h2>
       <p class="prose">${esc(c.why)}</p>${done}${!editing || c.project_id ? then : ""}
@@ -282,23 +425,37 @@
 
   function summaryCard(c) {
     const snoozed = c.status === "snoozed";
-    const copy = c.receipt ? btn("copy", icon("copy") + t("复制结果", "Copy result"), "btn dark") : "";
+    const copy = c.receipt
+      ? btn("copy", icon("copy") + t("复制结果", "Copy result"), "btn dark")
+      : "";
     const next = demo
       ? (hosted
-          ? external(download, t("下载本机版", "Get HumanBell") + icon("external"), "btn primary")
+          ? external(
+              download,
+              t("下载本机版", "Get HumanBell") + icon("external"),
+              "btn primary",
+            )
           : btn("leave", t("回到收件箱", "Back to inbox"), "btn primary")) +
         btn("again", icon("replay") + t("重新试一次", "Try again"))
-      : btn("next", t("回到收件箱", "Back to inbox") + icon("arrow"), "btn secondary");
-    let headline = c.receipt
-      ? t("AI 交回了结果", "Your result is here")
-      : c.status === "replied"
-        ? t("回复已保存", "Reply saved")
-        : c.status === "blocked"
-          ? t("已说明困难", "Blocker shared")
-          : snoozed
-            ? clock(c.snoozed_until) + t(" 再见", " · next check-in")
-            : label(c.status);
-    if (c.read_by_agent_at && !c.receipt) headline = t("AI 端已读取", "Reply collected");
+      : btn(
+          "next",
+          t("回到收件箱", "Back to inbox") + icon("arrow"),
+          "btn secondary",
+        );
+    let headline =
+      demo && c.receipt
+        ? t("根据你的记录生成", "Built from your notes")
+        : c.receipt
+          ? t("AI 交回了结果", "Your result is here")
+          : c.status === "replied"
+            ? t("回复已保存", "Reply saved")
+            : c.status === "blocked"
+              ? t("已说明困难", "Blocker shared")
+              : snoozed
+                ? clock(c.snoozed_until) + t(" 再见", " · next check-in")
+                : label(c.status);
+    if (c.read_by_agent_at && !c.receipt)
+      headline = t("AI 端已读取", "Reply collected");
     let note = "";
     if (snoozed)
       note = t(
@@ -306,18 +463,21 @@
         "Keep this tab open, or resume whenever you like.",
       );
     else if (c.status === "declined")
-      note = t("这次请求已经结束，不会再提醒。", "This request has ended. No more reminders.");
+      note = t(
+        "这次请求已经结束，不会再提醒。",
+        "This request has ended. No more reminders.",
+      );
     else if (!demo && c.reply && !c.receipt)
       note = t(
         "如果 AI 已暂停，回原对话说「读取刚才的 HumanBell 回复，接着做」。",
         "If the agent stopped, ask it to read the latest HumanBell reply in the original conversation.",
       );
     const receipt = c.receipt
-      ? `<div class="receipt"><b>${demo ? t("预设接力示例", "Example response") : t("AI 的回传", "From your AI")}</b><div class="prose">${esc(c.receipt)}</div></div>`
+      ? `<div class="receipt"><b>${demo ? t("本页规则生成 · 未发送", "Local example · Nothing sent") : t("AI 的回传", "From your AI")}</b><div class="prose">${esc(c.receipt)}</div></div>`
       : "";
     return `<div class="dotlabel ok">${esc(M.step(c).action)}</div>
       <h2 tabindex="-1">${headline}</h2>${c.reply ? `<p class="quote">${esc(c.reply)}</p>` : ""}
-      ${receipt}${note ? `<p class="note">${note}</p>` : ""}
+      ${receipt}${timeline(c)}${!demo && c.kind === "activity" && c.status === "replied" && !c.receipt ? btn("resume", t("复制续接指令", "Copy resume prompt"), "link accent") : ""}${note ? `<p class="note">${note}</p>` : ""}
       <div class="actions">${snoozed ? btn("wake", t("现在继续", "Resume now"), "btn primary") + btn("decline", t("先不做", "Pass")) : copy + next}</div>`;
   }
 
@@ -329,7 +489,7 @@
     const paused = calls.find((c) => c.status === "snoozed");
     if (paused) return summaryCard(paused);
     return `<div class="dotlabel ok">${t("可以接收请求", "Ready to receive")}</div>
-       <h2 tabindex="-1">${t("让 AI 叫你做第一件事", "Give your agent a first step")}</h2>
+       <h2 tabindex="-1">${t("让 AI 把现场工作交给你", "Receive a real assignment")}</h2>
        <p class="prose">${t("装好 HumanBell Skill 后，把下面这句话发给你的 AI，再告诉它你想做什么。", "After installing the skill, send this prompt to your agent and add a task.")}</p>
        <p class="quote">${esc(prompt())}</p>
        <div class="actions">${btn("prompt", icon("copy") + t("复制给 AI", "Copy prompt"), "btn primary")}
@@ -342,13 +502,21 @@
     const entries = calls
       .map((c) => {
         const attr = `data-id="${c.id}"`;
-        let op = "";
-        if (c.status === "snoozed") op = btn("wake", t("现在继续", "Resume"), "link", attr);
+        let op =
+          M.active(c) && c.status !== "snoozed"
+            ? btn("switch", t("打开", "Open"), "link", attr)
+            : "";
+        if (c.status === "snoozed")
+          op = btn("wake", t("现在继续", "Resume"), "link", attr);
         if (!M.active(c))
           op =
             confirming === c.id
-              ? btn("confirm-forget", t("确定删除", "Confirm removal"), "link accent", attr) +
-                btn("back", t("取消", "Cancel"))
+              ? btn(
+                  "confirm-forget",
+                  t("确定删除", "Confirm removal"),
+                  "link accent",
+                  attr,
+                ) + btn("back", t("取消", "Cancel"))
               : btn("forget", t("删除", "Delete"), "link", attr);
         const receipt = c.receipt
           ? `<div class="receipt">
@@ -359,16 +527,23 @@
         <div class="row">${op}</div></div>
         <h3>${esc(M.step(c).action)}</h3>
         ${c.status === "snoozed" ? `<p class="note">${clock(c.snoozed_until)} · ${t("再提醒", "Resume")}</p>` : ""}
-        ${c.reply ? `<p class="quote">${esc(c.reply)}</p>` : ""}${receipt}
+        ${c.reply ? `<p class="quote">${esc(c.reply)}</p>` : ""}${receipt}${timeline(c)}
         <div class="row">${btn("id", icon("copy") + t("复制请求编号", "Copy ID"), "link", attr)}</div>
       </article>`;
       })
       .join("");
     const clear =
       confirming === "all"
-        ? btn("confirm-clear", t("永久删除所有已结束记录", "Delete all finished calls"), "link accent") +
-          btn("back", t("取消", "Cancel"))
-        : btn("clear", t("清空全部已结束记录", "Clear all finished calls"), "link");
+        ? btn(
+            "confirm-clear",
+            t("永久删除所有已结束记录", "Delete all finished calls"),
+            "link accent",
+          ) + btn("back", t("取消", "Cancel"))
+        : btn(
+            "clear",
+            t("清空全部已结束记录", "Clear all finished calls"),
+            "link",
+          );
     return `<details class="panel" id="records" ${historyOpen ? "open" : ""}>
       <summary>${t("接力记录", "History")} · ${t("未结束 ", "Open ")}${pending}</summary>
       <p class="note">${t("显示全部待处理事项和最近 30 条结束记录。删除后 AI 也无法再读取。", "All open calls and up to 30 recent results. Deleted replies cannot be retrieved by an agent.")}</p>
@@ -394,10 +569,14 @@
   function render(enter = false, focusHeading = false) {
     const previous = $("#answer");
     const editing = previous && previous === document.activeElement;
-    const selection = editing ? [previous.selectionStart, previous.selectionEnd] : null;
+    const selection = editing
+      ? [previous.selectionStart, previous.selectionEnd]
+      : null;
     const wasGuideOpen = $("#guide")?.open;
     const c = primary() || items().find((i) => i.status === "snoozed");
     if (c?.id !== lastFocus) {
+      view = "";
+      record = demo ? "reply" : "progress";
       answering = false;
       blocking = false;
     }
@@ -405,9 +584,13 @@
     let card;
     if (!demo && !online) card = idleCard();
     else if (!c) card = idleCard();
-    else card = M.active(c) && c.status !== "snoozed" ? actionCard(c) : summaryCard(c);
+    else
+      card =
+        M.active(c) && c.status !== "snoozed" ? actionCard(c) : summaryCard(c);
     document.documentElement.lang = lang === "zh" ? "zh-Hans" : "en";
-    document.title = (c && M.active(c) && c.status !== "snoozed" && !demo ? "● " : "") + title();
+    document.title =
+      (c && M.active(c) && c.status !== "snoozed" && !demo ? "● " : "") +
+      title();
     const foot = demo
       ? t(
           "本地互动演示 · 回传由预设规则生成，不连接 AI，也不上传回复。",
@@ -470,12 +653,16 @@
       ping.currentTime = 0;
       ping.play().catch(() => {});
     }
-    if (document.hidden && "Notification" in window && Notification.permission === "granted") {
+    if (
+      document.hidden &&
+      "Notification" in window &&
+      Notification.permission === "granted"
+    ) {
       try {
         const n = new Notification("HumanBell", {
           body: receipt
             ? t("AI 交回了结果。", "Your agent returned a result.")
-            : t("有一件小事等你接手。", "One small action is waiting."),
+            : t("有工作需要你出面。", "An assignment needs you."),
           tag: "humanbell",
           icon: "bell.svg",
           silent: true,
@@ -500,22 +687,46 @@
         skew = snap.now - realNow();
         return;
       }
-      const before = M.focus(calls);
-      const after = M.focus(snap.calls);
+      const before = primary();
       const diff = snap.calls.map((c) => c.id + "." + c.revision).join("|");
       const gotResult =
-        online && snap.calls.some((c) => c.receipt && calls.some((x) => x.id === c.id && !x.receipt));
-      const incoming = !!online && after && before?.id !== after.id;
+        online &&
+        snap.calls.some(
+          (c) => c.receipt && calls.some((x) => x.id === c.id && !x.receipt),
+        );
+      const incoming =
+        !!online &&
+        snap.calls.some(
+          (c) =>
+            (M.active(c) &&
+              c.status !== "snoozed" &&
+              !calls.some(
+                (x) => x.id === c.id && M.active(x) && x.status !== "snoozed",
+              )) ||
+            (c.phase === "assisted" &&
+              calls.some((x) => x.id === c.id && x.phase !== "assisted")),
+        );
       const changed = force || !online || diff !== signature;
       skew = snap.now - realNow();
       online = true;
       signature = diff;
       calls = snap.calls;
-      if (pinned && (!calls.some((c) => c.id === pinned) || after)) pinned = "";
+      if (pinned && !calls.some((c) => c.id === pinned)) pinned = "";
+      if (
+        !pinned &&
+        before &&
+        (view || answering || blocking) &&
+        calls.some((c) => c.id === before.id)
+      )
+        pinned = before.id;
+      if (gotResult && !pinned && !M.focus(calls))
+        pinned = calls.find((c) => c.receipt)?.id || "";
       if (changed) render(!!incoming || !!gotResult || force);
       if (incoming || gotResult) {
         if (gotResult) {
-          toast(t("收到结果，已放进接力记录。", "Result received. See history."));
+          toast(
+            t("收到结果，已放进接力记录。", "Result received. See history."),
+          );
           announce(true);
         } else announce();
       }
@@ -524,30 +735,54 @@
       if (online !== false || force) {
         online = false;
         render();
-        toast(t("收件箱已断开，正在尝试重连。", "Disconnected. Trying to reconnect."));
+        toast(
+          t(
+            "收件箱已断开，正在尝试重连。",
+            "Disconnected. Trying to reconnect.",
+          ),
+        );
       }
     }
   }
-  function resetScene(i = 0) {
-    clearTimeout(demoTimer);
+  function resetScene(i = 0, switching = false) {
+    if (switching && sample) demoStates.set(scene, { sample, amounts });
     demo = true;
     scene = i;
     ticket++;
-    light = false;
     blocking = false;
     answering = false;
-    sample = M.demoCall(scene, lang, realNow());
-    for (const k of drafts.keys()) if (k.startsWith("demo-")) drafts.delete(k);
+    record = "reply";
+    view = "";
+    const previous = switching ? demoStates.get(i) : null;
+    if (!switching) demoStates.delete(i);
+    sample = previous?.sample || M.demoCall(i, lang, realNow());
+    amounts = previous?.amounts || { rent: "", equipment: "" };
+    if (!previous) drafts.delete(draftKey(sample));
     render(true);
   }
   function fail(error) {
     const messages = {
+      need_outcome: t(
+        "请写下实际结果。仍在沟通时可以记一条进展。",
+        "Share what happened or send a progress note.",
+      ),
+      amount: t(
+        "请输入有效金额，未知时留空。",
+        "Use valid amounts or leave unknowns blank.",
+      ),
+      log_full: t(
+        "记录已满，仍可交回结果。",
+        "Journal full. You can still deliver.",
+      ),
       stale: t("这件事刚有变化，已重新同步。", "This call changed. Refreshed."),
       too_late: t("稍后会超过截止时间。", "That would go past expiry."),
       closed: t("这件事已经结束。", "This call is finished."),
       invalid: t("请检查回复内容。", "Please check the reply."),
       missing: t("记录不存在，可能已被删除。", "This record was removed."),
-      busy: t("请先暂停或完成手头这件事。", "Pause or finish the active step first."),
+      busy: t(
+        "请先暂停或完成手头这件事。",
+        "Pause or finish the active step first.",
+      ),
     };
     toast(
       messages[error.message] ||
@@ -563,32 +798,55 @@
     ticket++;
     try {
       if (demo) {
-        sample = M.advance(sample, event, now(), value);
-        if (["reply", "block"].includes(event)) {
-          const sent = sample;
-          demoTimer = setTimeout(() => {
-            if (sample === sent && demo) {
-              sample = { ...sent, receipt: M.outcome(scene, lang, sent) };
-              render(true);
-            }
-          }, 680);
+        const next = M.advance(sample, event, now(), value);
+        if (event === "reply") {
+          next.receipt = M.outcome(scene, lang, next, amounts);
+          next.phase = "returned";
         }
+        sample = next;
       } else {
         if (event === "clear") {
           await api("clear", { confirm: "clear-history" });
           pinned = "";
         } else {
-          await api("act", { id: c.id, revision: c.revision, event, value, minutes: 10 });
-          pinned = ["reply", "block", "decline"].includes(event) ? c.id : "";
+          await api("act", {
+            id: c.id,
+            revision: c.revision,
+            event,
+            value,
+            minutes: 10,
+          });
+          pinned = [
+            "reply",
+            "block",
+            "decline",
+            "progress",
+            "waiting",
+            "question",
+            "start",
+            "wake",
+          ].includes(event)
+            ? c.id
+            : "";
         }
       }
-      if (["forget", "reply", "block", "decline", "clear"].includes(event)) {
+      if (
+        [
+          "forget",
+          "reply",
+          "block",
+          "decline",
+          "clear",
+          "progress",
+          "waiting",
+          "question",
+        ].includes(event)
+      ) {
         for (const k of drafts.keys())
           if (event === "clear" || k.startsWith(c.id + ":")) drafts.delete(k);
       }
-      if (event === "shrink" && demo && scene === 0 && light) {
-        drafts.set(draftKey(sample), sample.tiny.options[0]);
-      }
+      view = "";
+      record = demo ? "reply" : "progress";
       answering = event === "shrink";
       blocking = false;
       confirming = "";
@@ -618,8 +876,14 @@
       }
       toast(
         allowed
-          ? t("本次已开启提示音和桌面通知。", "Sound and desktop alerts on for this session.")
-          : t("已启用页内提示音，系统通知暂不可用。", "In-page sound on. Desktop alerts unavailable."),
+          ? t(
+              "本次已开启提示音和桌面通知。",
+              "Sound and desktop alerts on for this session.",
+            )
+          : t(
+              "已启用页内提示音，系统通知暂不可用。",
+              "In-page sound on. Desktop alerts unavailable.",
+            ),
       );
     } else toast(t("本次提醒已关闭。", "Alerts are off."));
     render();
@@ -650,11 +914,15 @@
     $("#feedback").textContent = "";
     root
       .querySelectorAll(".option")
-      .forEach((el) => el.setAttribute("aria-pressed", String(el.textContent === a.value)));
+      .forEach((el) =>
+        el.setAttribute("aria-pressed", String(el.textContent === a.value)),
+      );
   }
 
   root.addEventListener("input", (e) => {
     if (e.target.id === "answer") onInput(primary());
+    if (demo && e.target.dataset.fee)
+      amounts[e.target.dataset.fee] = e.target.value;
   });
   root.addEventListener("click", async (e) => {
     const b = e.target.closest("button[data-action]");
@@ -666,8 +934,23 @@
     if (act === "lang") {
       lang = lang === "zh" ? "en" : "zh";
       pref("lang", lang);
-      if (demo) resetScene(scene);
-      else render();
+      if (demo) {
+        const translate = (old, i) => {
+          const fresh = M.demoCall(i, lang, old.sample.created_at);
+          old.sample = {
+            ...old.sample,
+            ...M.scenes[i][lang],
+            step: fresh.step,
+            project_name: fresh.project_name,
+          };
+          if (old.sample.receipt)
+            old.sample.receipt = M.outcome(i, lang, old.sample, old.amounts);
+          return old.sample;
+        };
+        demoStates.forEach(translate);
+        sample = translate({ sample, amounts }, scene);
+      }
+      render();
     } else if (act === "notify") await toggleAlerts();
     else if (act === "prompt") await copy(prompt());
     else if (act === "copy") await copy(c?.receipt);
@@ -677,24 +960,36 @@
     else if (act === "again") resetScene(scene);
     else if (act === "scene") {
       const index = Number(b.dataset.scene);
-      if (scene !== index) resetScene(index);
+      if (scene !== index) resetScene(index, true);
     } else if (act === "leave" && !hosted) {
       demo = false;
-      clearTimeout(demoTimer);
+
       blocking = false;
       answering = false;
       await refresh(true);
-    } else if (act === "light" && demo) {
-      light = !light;
-      b.setAttribute("aria-pressed", String(light));
-      $("#light-label").textContent = light ? t("模拟关灯", "Turn off") : t("模拟开灯", "Turn on");
-      if (light && M.active(c) && c.status !== "snoozed" && !blocking) {
-        if (!drafts.get(draftKey(c)))
-          drafts.set(draftKey(c), c.mode === "tiny" ? c.tiny.options[0] : c.step.options[1]);
-        answering = true;
-        render();
-        toast(t("灯亮了。确认你的观察再交回去。", "It lit up. Check your observation before sending."));
-      }
+    } else if (act === "brief" || act === "write" || act === "close-view") {
+      view = act === "close-view" ? "" : act;
+      render(false, true);
+    } else if (act === "mode") {
+      record = b.dataset.mode;
+      render();
+    } else if (act === "copy-brief") await copy(c.brief);
+    else if (act === "resume")
+      await copy(
+        t(
+          "用 $humanbell 续接 " +
+            c.id +
+            "，先读已有记录，回答求助，拿到真实结果后继续做。",
+          "Use $humanbell to resume " +
+            c.id +
+            ". Read the journal, answer questions and continue after delivery.",
+        ),
+      );
+    else if (act === "switch") {
+      pinned = c.id;
+      historyOpen = false;
+      render(true, true);
+      $("h2")?.scrollIntoView?.({ block: "nearest" });
     } else if (act === "next") {
       pinned = "";
       render(true);
@@ -716,22 +1011,34 @@
       onInput(c);
     } else if (act === "send") {
       const a = $("#answer");
+      if (a.value.trim().length > a.maxLength) {
+        fail(Error("invalid"));
+        return;
+      }
       if (!a.value.trim()) {
-        $("#feedback").textContent = t(
-          "先选一个答案或写一句话。",
-          "Choose an answer or write a short reply.",
-        );
+        $("#feedback").textContent =
+          c.kind === "activity"
+            ? t("请写下具体情况。", "Please describe what happened.")
+            : t(
+                "先选一个答案或写一句话。",
+                "Choose an answer or write a short reply.",
+              );
         a.focus();
         return;
       }
-      await submit(blocking ? "block" : "reply", c, a.value.trim());
+      await submit(
+        c.kind === "activity" ? record : blocking ? "block" : "reply",
+        c,
+        a.value.trim(),
+      );
     } else if (act === "forget" || act === "clear") {
       confirming = act === "clear" ? "all" : c.id;
       historyOpen = true;
       render();
     } else if (act === "confirm-forget") await submit("forget", c);
     else if (act === "confirm-clear") await submit("clear", c || calls[0]);
-    else if (["start", "snooze", "shrink", "decline", "wake"].includes(act)) await submit(act, c);
+    else if (["start", "snooze", "shrink", "decline", "wake"].includes(act))
+      await submit(act, c);
   });
 
   if (hosted) resetScene();

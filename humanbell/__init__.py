@@ -1,3 +1,3 @@
 """HumanBell • local, single-user handoffs between a person and an agent."""
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"

@@ -37,6 +37,8 @@ class ProtocolTests(unittest.TestCase):
                     names,
                     {
                         "human_ready",
+                        "humancall",
+                        "support_human",
                         "call_human",
                         "human_status",
                         "wait_for_human",
@@ -55,6 +57,43 @@ class ProtocolTests(unittest.TestCase):
                     return json.loads(result.content[0].text)
 
                 self.assertTrue((await tool("human_ready"))["inbox_recently_seen"])
+                visit = await tool(
+                    "humancall",
+                    action="与场地方谈档期和报价",
+                    why="需要本人谈判",
+                    brief="先问全包价格，再问可否试场。",
+                    expect="可用日期、总价和附加费用",
+                    next_step="按真实报价重算预算。",
+                    pocket="总价、档期、试场",
+                    request_key="talk",
+                )
+                aid = visit["id"]
+                self.assertEqual(visit["kind"], "activity")
+                store.act(aid, 1, "waiting", "对接人明天回电")
+                state = await tool("wait_for_human", call_id=aid, timeout=3, after_revision=1)
+                self.assertEqual(state["phase"], "waiting_external")
+                self.assertFalse(state["terminal"])
+                store.act(aid, state["revision"], "question", "报价不含音响，该追问什么？")
+                state = await tool("human_status", call_id=aid)
+                help_reply = await tool(
+                    "support_human",
+                    call_id=aid,
+                    question_id=state["question_id"],
+                    advice="请对方分别列出设备租金和技术服务费。",
+                )
+                self.assertEqual(help_reply["phase"], "assisted")
+                self.assertIsNone(help_reply["human_reply"])
+                store.act(
+                    aid,
+                    help_reply["revision"],
+                    "reply",
+                    "周六场租 800，设备另加 100，技术服务已含。",
+                )
+                result = await tool("human_status", call_id=aid)
+                self.assertIn("设备另加", result["human_reply"])
+                self.assertEqual(len(result["updates"]), 3)
+                result = await tool("return_to_human", call_id=aid, result="已更新场地预算为 900。")
+                self.assertEqual(result["phase"], "returned")
                 req = {
                     "action": "试试这盏灯有几种光色",
                     "why": "文案里只写真实观察",

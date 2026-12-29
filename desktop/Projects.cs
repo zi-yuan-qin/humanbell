@@ -25,7 +25,7 @@ namespace HumanBell {
                     string id=c.S("id");
                     bool received=c.S("receipt")!="";
                     var status=unread.Contains(id)?L("新结果","New result"):
-                        received?L("已交回结果","Returned"):Title(c.S("status"));
+                        received?L("已交回结果","Returned"):c.Field()&&c.Waiting()?StageName(c):Title(c.S("status"));
                     var top=Pair(Short(c.S("project_name")!=""?c.S("project_name"):TimeText(c.N("updated_at")),12,Quiet),
                         Short(status,12,c.Waiting()?Rust:received?Green:Quiet,true).Gap(0,9));
                     var card=Stack(top,T(c.Step().S("action"),14,Light,true).Gap(4));
@@ -52,7 +52,7 @@ namespace HumanBell {
                 string state=step.S("state");
                 bool human=step.S("owner")=="human";
                 bool complete=state=="done";
-                string flag=Title(state);
+                string flag=step.S("phase")!="" && (state=="offered" || state=="started") ?StageName(step):Title(state);
                 string color=complete?Green:state is "ready" or "offered" or "started"?Rust:Quiet;
                 var who=Chip(human?L("我","Me"):"AI",human?Peach:Mint,human?Rust:Green);
                 var text=Pair(T(step.S("title"),14,Light,true).Gap(0,9,6),who,true);

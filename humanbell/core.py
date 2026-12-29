@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-from . import projects
+from . import activities, projects
 
 ACTIVE = ("offered", "started", "snoozed")
 TERMINAL = ("replied", "declined", "blocked", "cancelled", "expired")
@@ -44,7 +44,7 @@ def home() -> Path:
 def text(value: Any, field: str, limit: int, *, required: bool = True) -> str:
     if not isinstance(value, str):
         raise Problem(f"{field} must be text.")
-    value = value.strip()
+    value = value.strip().replace("\r\n", "\n")
     if required and not value:
         raise Problem(f"{field} is required.")
     if len(value) > limit:
@@ -87,6 +87,7 @@ def public_result(call: Call) -> Call:
         **{k: call.get(k, "") for k in ("project_id", "project_name", "step_id", "context")},
         "step": current_step(call),
         "human_reply": call["reply"],
+        **activities.public(call),
         "read_by_agent_at": call.get("read_by_agent_at"),
         "terminal": call["status"] in TERMINAL,
     }
@@ -123,6 +124,11 @@ class Store:
 
     def _save(self, db: sqlite3.Connection, call: Call, status: str) -> Call:
         call.update(status=status, revision=call["revision"] + 1, updated_at=self.clock())
+        if activities.is_task(call) and status in TERMINAL:
+            call["question_id"] = None
+            call["phase"] = (
+                ("returned" if call["receipt"] else "delivered") if status == "replied" else status
+            )
         if status != "snoozed":
             call["snoozed_until"] = None
         db.execute(
@@ -138,7 +144,13 @@ class Store:
             if self.clock() >= call["expires_at"]:
                 self._save(db, call, "expired")
             elif call["status"] == "snoozed" and self.clock() >= call["snoozed_until"]:
-                self._save(db, call, "offered")
+                self._save(
+                    db,
+                    call,
+                    "started"
+                    if activities.is_task(call) and call["started_at"] is not None
+                    else "offered",
+                )
         return call
 
     def _cleanup(self, db: sqlite3.Connection) -> None:
@@ -197,11 +209,11 @@ class Store:
             db.execute("UPDATE calls SET data=? WHERE id=?", (encode(call), call["id"]))
         return call
 
-    def collect(self, call_id: str, timeout: int = 0) -> Call:
+    def collect(self, call_id: str, timeout: int = 0, after_revision: int | None = None) -> Call:
         """Wait at most timeout seconds, marking only a returned reply as collected."""
         number(timeout, "timeout", 0, 120)
         if timeout:
-            result = self.wait(call_id, timeout)
+            result = self.wait(call_id, timeout, after_revision)
             if not result["reply"]:
                 return result
         with self._transaction() as db:
@@ -230,12 +242,19 @@ class Store:
         project_id: str = "",
         step_id: str = "",
         context: str = "",
+        brief: str | None = None,
+        pocket: str = "",
     ) -> tuple[Call, bool]:
         """Create or replay a request. The same key cannot change the promised action."""
+        fieldwork = brief is not None
+        if fieldwork and (tiny_action or tiny_expect or tiny_options or options):
+            raise Problem("An activity requires a real outcome. Omit quick choices and shrink.")
+        if not fieldwork and pocket:
+            raise Problem("A pocket note requires an activity brief.")
         step = {
             "action": text(action, "action", 220),
-            "expect": text(expect, "expect", 220),
-            "seconds": number(seconds, "seconds", 5, 600),
+            "expect": text(expect, "expect", 600 if fieldwork else 220),
+            "seconds": None if fieldwork else number(seconds, "seconds", 5, 600),
             "options": choices(options),
         }
         tiny = None
@@ -258,8 +277,14 @@ class Store:
             "next_step": text(next_step, "next_step", 220),
             "step": step,
             "tiny": tiny,
-            "ttl_minutes": number(ttl_minutes, "ttl_minutes", 1, 10080),
+            "ttl_minutes": number(ttl_minutes, "ttl_minutes", 1, 525600 if fieldwork else 10080),
         }
+        if fieldwork:
+            spec.update(
+                kind="activity",
+                brief=text(brief, "brief", 5000),
+                pocket=text(pocket, "pocket", 320, required=False),
+            )
         key = text(request_key, "request_key", 128, required=False) or None
         context = text(context, "context", 400, required=False)
         # An ordinary v1 call must retain the same canonical spec on replay.
@@ -312,6 +337,8 @@ class Store:
                 "reply": None,
                 "receipt": None,
             }
+            if fieldwork:
+                call.update(phase="ready", updates=[], question_id=None)
             db.execute(
                 "INSERT INTO calls(id,request_key,spec,status,updated,data) VALUES(?,?,?,?,?,?)",
                 (call["id"], key, spec_json, "offered", now, encode(call)),
@@ -358,16 +385,29 @@ class Store:
                 return {"forgotten": True}
             if state not in ACTIVE:
                 raise Problem("This call is already closed.", "closed")
+            fieldwork = activities.is_task(call)
             if event == "wake" and state == "snoozed":
-                return self._save(db, call, "offered")
+                return self._save(
+                    db,
+                    call,
+                    "started" if fieldwork and call["started_at"] is not None else "offered",
+                )
             if event == "decline":
                 return self._save(db, call, "declined")
             if state == "snoozed":
                 raise Problem("Wake this call before acting on it.")
             if event == "start" and state == "offered":
-                if any(c["status"] == "started" for c in self._open(db)):
+                if not fieldwork and any(
+                    c["status"] == "started" and not activities.is_task(c) for c in self._open(db)
+                ):
                     raise Problem("Finish or pause your other action first.", "busy")
                 call["started_at"] = self.clock()
+                if fieldwork:
+                    call["phase"] = "working"
+                    activities.renew(call, self.clock())
+                return self._save(db, call, "started")
+            if fieldwork and event in activities.PHASES:
+                activities.update(call, event, value, self.clock())
                 return self._save(db, call, "started")
             if event == "shrink" and call["tiny"] and call["mode"] == "full":
                 call.update(mode="tiny", started_at=None)
@@ -376,10 +416,17 @@ class Store:
                 delay = number(minutes, "minutes", 1, 1440) * 60
                 if self.clock() + delay >= call["expires_at"]:
                     raise Problem("That would be past the expiry time.", "too_late")
-                call.update(started_at=None, snoozed_until=self.clock() + delay)
+                call.update(
+                    started_at=call["started_at"] if fieldwork else None,
+                    snoozed_until=self.clock() + delay,
+                )
                 return self._save(db, call, "snoozed")
             if event in ("reply", "block"):
-                call["reply"] = text(value, "reply", 2000)
+                call["reply"] = (
+                    activities.outcome(value)
+                    if fieldwork and event == "reply"
+                    else text(value, "reply", 2000)
+                )
                 return self._save(db, call, "replied" if event == "reply" else "blocked")
             raise Problem("That action is unavailable.", "unavailable")
 
@@ -406,12 +453,18 @@ class Store:
             call["receipt"] = result
             return self._save(db, call, call["status"])
 
-    def wait(self, call_id: str, timeout: int = 25) -> Call:
+    def wait(self, call_id: str, timeout: int = 25, after_revision: int | None = None) -> Call:
         number(timeout, "timeout", 0, 120)
+        if after_revision is not None:
+            number(after_revision, "after_revision", 0, 2**31 - 1)
         until = time.monotonic() + timeout
         while True:
             call = self.get(call_id)
             left = until - time.monotonic()
+            if after_revision is not None and call["revision"] > after_revision:
+                return call
+            if activities.is_task(call) and call["phase"] == "needs_help":
+                return call
             if left <= 0 or call["status"] in (*TERMINAL, "snoozed"):
                 return call
             time.sleep(min(left, 0.35))

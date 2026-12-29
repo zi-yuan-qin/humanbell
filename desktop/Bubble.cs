@@ -24,7 +24,7 @@ namespace HumanBell {
             dismiss.Start();
         }
         internal void Flash(string message) {
-            chosen=""; Current=Page.Inbox;greeting=message;
+            ResetField();chosen=""; Current=Page.Inbox;greeting=message;
             block=confirm="";composing=expanded=false;
             Redraw();
             Motion(64,3,4,5,5,6,0);
@@ -86,7 +86,7 @@ namespace HumanBell {
                 Children.Add(face);
                 return;
             }
-            bodyLimit=Math.Max(140,Math.Min(expanded?282:247,AvailableWidth-Footprint-58));
+            bodyLimit=Math.Max(140,Math.Min(expanded?291:247,AvailableWidth-Footprint-58));
             var content=Whisper(c);
             content.HorizontalAlignment=HorizontalAlignment.Left;
             var limit=Math.Max(86,Math.Min(expanded?365:284,AvailableHeight-72));

@@ -17,7 +17,9 @@ namespace HumanBell {
         internal void DetailsForTest() {expanded=true;Redraw();}
         internal void ComposeForTest(string text="") {Write(Primary());editor.Text=text;}
         internal void BackForTest()=>ReturnToQuestion();
+        internal void NoteForTest(string text){editor.Text=text;}
         internal string DraftForTest()=>editor?.Text;
+        internal string TypeForTest()=>dispatch;
     }
     internal static class RenderTests {
         static void Check(bool v,string msg) {if(!v)throw new InvalidOperationException(msg);}
@@ -43,6 +45,16 @@ namespace HumanBell {
         static int ChannelTest(string folder) {
             string db=Environment.GetEnvironmentVariable("HUMANBELL_HOME");
             Check(!string.IsNullOrEmpty(db) && Path.GetFullPath(db)==Path.GetFullPath(Path.Combine(folder,"isolated")),"Use an isolated test store.");
+            var values=new System.Collections.Generic.Dictionary<string,string>{{"sample/activity","1本地草稿🪧"}};
+            string file=Path.Combine(db,"activity-drafts.bin");
+            Check(!File.Exists(file),"Run against a fresh test directory.");
+            Check(DraftFile.Store(values) && File.Exists(file),"Draft not saved.");
+            Check(!Encoding.UTF8.GetString(File.ReadAllBytes(file)).Contains("本地草稿"),"Plaintext draft.");
+            Check(DraftFile.Load()["sample/activity"]==values["sample/activity"],"Draft failed to round trip.");
+            values["sample/activity"]="0第二次编辑";
+            Check(DraftFile.Store(values) && DraftFile.Load()["sample/activity"]=="0第二次编辑","Draft not updated.");
+            values.Clear();
+            Check(DraftFile.Store(values) && !File.Exists(file),"Could not purge the draft.");
             var done=new AutoResetEvent(false);bool failed=false;
             var channel=new Channel((op,state)=>{
                 if(!state.Flag("ok")) {failed=true;done.Set();return;}
@@ -163,6 +175,59 @@ namespace HumanBell {
             for(int i=0;i<16;i++){
                 w.PoseForTest(i);Frame(w,path,"pose"+i,3);
             }
+            var task=new Widget(new Preferences()){TestMode=true,AvailableWidth=1280,AvailableHeight=830};
+            task.Accept(null,load("field"));
+            var tid=task.Primary().S("id");
+            Check(task.Current==Page.Inbox && task.Primary().Field(),"Activity did not arrive");
+            Frame(task,path,"field");Layer(task,path,"field");
+            Check(task.ActualHeight<=170,"Too much on the first screen");
+            foreach(string name in new[]{"kit","pocket","info"}){
+                task.FieldPage(name);Frame(task,path,name);Layer(task,path,name);
+            }
+            Action<string,string> after=(evt,file)=>task.Accept(new Map{{"op","act"},{"event",evt},{"id",tid}},load(file));
+            after("start","doing");
+            task.Go(Page.Inbox);
+            task.WriteNote(task.Primary(),"waiting");
+            task.NoteForTest("约好了，明天下午去看场地。");
+            Frame(task,path,"waiting");Layer(task,path,"waiting");
+            task.Go(Page.Bell);
+            task.Go(Page.Inbox);task.WriteNote(task.Primary());
+            Check(task.DraftForTest().StartsWith("约好了"),"Progress note erased on close.");
+            Check(task.TypeForTest()=="waiting","Forgot that the draft is a waiting note.");
+            after("waiting","pending");
+            task.Go(Page.Inbox);
+            Frame(task,path,"pending");Layer(task,path,"pending");
+            task.WriteNote(task.Primary(),"question");
+            Check(task.DraftForTest()=="","Already shared text retained as a draft.");
+            task.NoteForTest("对方报了 1200，还要追问什么？");
+            task.Go(Page.Bell);task.Go(Page.Inbox);task.WriteNote(task.Primary());
+            Check(task.TypeForTest()=="question","Reopening a question changed the type.");
+            Frame(task,path,"ask");Layer(task,path,"ask");
+            after("question","asking");
+            task.Go(Page.Bell);
+            task.Accept(null,load("advice"));
+            Check(task.Current==Page.Inbox && task.Primary().S("phase")=="assisted","Help did not reach the bell");
+            Frame(task,path,"advice");Layer(task,path,"advice");
+            task.FieldPage("journal");
+            Frame(task,path,"journal");Layer(task,path,"journal");
+            task.WriteNote(task.Primary(),"reply");
+            task.NoteForTest("周六有空。场租 1200，投影另收 300，可免费提前半小时布场。");
+            Frame(task,path,"handoff");Layer(task,path,"handoff");
+            after("reply","reported");
+            task.Go(Page.Bell);task.Go(Page.Inbox);
+            Check(task.Primary().S("id")==tid,"No direct way to resume after sending a result");
+            Frame(task,path,"pickup");Layer(task,path,"pickup");
+            task.Go(Page.Bell);
+            task.Accept(null,load("result"));
+            Check(task.Primary().S("receipt").Contains("1500"),"Missing real outcome");
+            Frame(task,path,"result");Layer(task,path,"result");
+            task.Pref.English=true;
+            task.Go(Page.Bell);task.Accept(null,load("field_en"));
+            Frame(task,path,"field_en");Layer(task,path,"field_en");
+            task.WriteNote(task.Primary(),"reply");Frame(task,path,"edit_en");
+            var asleep=new Widget(new Preferences()){TestMode=true};
+            asleep.Accept(null,load("pending"));
+            Check(asleep.Current==Page.Bell && asleep.Pending==1,"An in-progress task re-rang on restart");
             Console.WriteLine("Frame checks passed.");
             return 0;
         }

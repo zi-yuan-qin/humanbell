@@ -14,10 +14,10 @@ namespace HumanBell {
             string id=p.S("id");
             if(id!="")return L("用 $humanbell 续接项目 "+id+"。先读取项目状态和我已回复的内容，完成已就绪的步骤，别重复问。",
                 "Use $humanbell to resume project "+id+". Read my replies, continue ready steps and do not repeat existing calls.");
-            return L("用 $humanbell 帮我推进下面这个项目。你能做的先做，只有需要我现场操作或判断时才调用桌面铃铛。等我回复时继续其他工作，收到回复后接着做，并把结果送回桌面。\n\n项目目标是",
-                "Use $humanbell to run this project. Do the AI work, call my desktop for real-world input, continue independent steps while waiting, then act on my reply and return the result.\n\nMy goal is ");
+            return L("用 $humanbell 推进这个项目。先做你能做的，真正需要我出面沟通、实地走访或亲手做的工作，用 humancall 交给桌面铃铛。备好提纲，说明要带回什么。中途我可以报进展、问你怎么办。拿到真实结果后你继续做。\n\n项目目标是",
+                "Use $humanbell for this project. Prepare the work, then use humancall for conversations, fieldwork or tasks requiring my involvement. Provide a brief, help along the way, and continue using the real outcome.\n\nMy goal is ");
         }
-        string ResumeCall(Map c)=>L("用 $humanbell 继续处理请求 "+c.S("id")+"，读取我的真实回复并完成先前承诺的工作。不要重复发起。",
+        string ResumeCall(Map c)=>c.Field()?L("用 $humanbell 续接 "+c.S("id")+"。先读进展，有求助用 assist 回答，拿到实际结果再推进。不要重复发起。","Use $humanbell to resume "+c.S("id")+". Check updates, assist with open questions and continue only on actual outcomes."):L("用 $humanbell 继续处理请求 "+c.S("id")+"，读取我的真实回复并完成先前承诺的工作。不要重复发起。",
             "Use $humanbell to read my reply to "+c.S("id")+" and complete the promised work without a duplicate call.");
         static int Done(Map p)=>p.Rows("steps").Count(x=>x.S("state") is "done" or "adapted");
         static int Total(Map p)=>p.Rows("steps").Count();
@@ -100,7 +100,7 @@ namespace HumanBell {
             return Row(line,more.Gap(0,6,-4));
         }
         void ReturnToQuestion() {
-            expanded=false;block="";composing=false;confirm="";Redraw();
+            ResetField();expanded=false;block="";composing=false;confirm="";Redraw();
         }
         FrameworkElement Whisper(Map c) {
             if(problem!="")return T(problem,14,Snow,true);
@@ -114,6 +114,7 @@ namespace HumanBell {
             }
             string id=c.S("id");
             var step=c.Step();
+            if(c.Field() && c.Waiting() && confirm!="decline")return Activity(c);
             if(expanded)return Details(c);
             if(c.S("receipt")!="") {
                 string text=c.S("receipt");
@@ -128,6 +129,9 @@ namespace HumanBell {
                     "blocked"=>L("已说明困难","Blocker sent"),
                     _=>Title(c.S("status"))
                 };
+                if(c.Field() && c.S("status")=="replied")
+                    return Row(Short(state,13,Fog,true),Mini(L("复制续接指令","Copy resume prompt"),()=>CopyMessage(ResumeCall(c))).Gap(0,5),
+                        Mark("more",L("详情","Details"),()=>{expanded=true;Redraw();}));
                 return Row(Mark("tick",L("收起","Collapse"),()=>Go(Page.Bell),22),
                     Short(state,14,Snow,true).Gap(0,3,5),Mark("more",L("详情","Details"),()=>{expanded=true;Redraw();}));
             }
@@ -174,10 +178,10 @@ namespace HumanBell {
         }
         internal void Stage(Map target,string[] paths) {
             if(Current==Page.Bell)Go(Page.Inbox,target.S("id"));
-            if(editor==null)Write(target);
+            if(editor==null){if(target.Field())WriteNote(target);else Write(target);}
             if(editor==null)return;
             string next=(editor.Text.TrimEnd()+"\n"+string.Join("\n",paths)).Trim();
-            if(next.Length>2000){Notice(L("路径太长","Paths too long"));return;}
+            if(next.Length>editor.MaxLength){Notice(L("路径太长","Paths too long"));return;}
             pathDrafts.Add(shownKey);
             editor.Text=next;
             Redraw();
@@ -186,24 +190,30 @@ namespace HumanBell {
         FrameworkElement Compose(Map c,string key,bool stuck) {
             shownKey=key;
             string hint=stuck?L("告诉我哪里不方便…","What happened?"):c.Step().S("expect");
+            if(c.Field())hint=L("写现场情况，或拖入文件…","Notes or a file path…");
             if(string.IsNullOrEmpty(hint))hint=L("回复一句…","Reply…");
             var field=editor=new TextBox {
                 Text=drafts.TryGetValue(key,out var draft)?draft:"",
                 Background=Brushes.Transparent, BorderThickness=new Thickness(0),Padding=new Thickness(0),
                 Foreground=B(Snow),CaretBrush=B(Tangerine),SelectionBrush=B("#E26228"),
-                MinHeight=21,MaxHeight=91,MaxLength=2000,FontSize=14,FontFamily=UI,IsReadOnly=busy,
+                MinHeight=c.Field()?59:21,MaxHeight=c.Field()?130:91,MaxLength=c.Field()?8000:2000,FontSize=14,FontFamily=UI,IsReadOnly=busy,
                 AcceptsReturn=true,TextWrapping=TextWrapping.Wrap,
-                VerticalContentAlignment=VerticalAlignment.Center,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
+                VerticalContentAlignment=c.Field()?VerticalAlignment.Top:VerticalAlignment.Center,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,
                 AllowDrop=true, ToolTip=L("可拖入文件路径。Ctrl + Enter 发送。","Drop paths here. Ctrl + Enter to send.")
             };
             SetName(field,hint);
             var placeholder=Short(hint,13,Fog);placeholder.IsHitTestVisible=false;
+            if(c.Field())placeholder.VerticalAlignment=VerticalAlignment.Top;
             var layer=new Grid {VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5,0,5,0)};
             layer.Children.Add(field);layer.Children.Add(placeholder);
             Action send=()=>{
-                if(!busy&&!string.IsNullOrWhiteSpace(field.Text))Act(c,stuck?"block":"reply",field.Text);
+                if(busy || string.IsNullOrWhiteSpace(field.Text))return;
+                if(c.Field() && dispatch!="reply" && field.Text.Length>3000){
+                    Notice(L("进展最多 3000 字，可分开记录。","Updates can hold 3,000 characters."));return;
+                }
+                Act(c,c.Field()?dispatch:(stuck?"block":"reply"),field.Text);
             };
-            var push=submit=Mark("send",L("发给 AI","Send to AI"),send,28);
+            var push=submit=Mark("send",c.Field()?RecordLabel(dispatch)+L(" · 发送给 AI"," · Send to AI"):L("发给 AI","Send to AI"),send,28);
             var border=Box(Pair(layer,push),Smoke,16,5,4);
             var privacy=T(L("只发送路径，请确认 AI 可以读取文件。","Path only. Share files the agent may read."),12,Fog).Gap(5,4);
             border.Width=Math.Max(124,bodyLimit-1);
@@ -215,6 +225,7 @@ namespace HumanBell {
             };
             field.TextChanged+=(s,e)=>{
                 changed();
+                if(c.Field())RememberMode(key);
                 if(ResizeEditor!=null)Dispatcher.BeginInvoke(new Action(()=>{if(field==editor)ResizeEditor?.Invoke();}));
             };
             field.PreviewKeyDown+=(s,e)=>{
@@ -250,6 +261,7 @@ namespace HumanBell {
                     var txt=Selectable(c.S(k),14,k=="receipt"?Snow:Fog);
                     group.Children.Add(txt.Gap(6));
                 }
+                if(c.Field())group.Children.Add(Timeline(c));
                 if(c.S("receipt")!="")group.Children.Add(Mini(L("复制结果","Copy result"),()=>CopyMessage(c.S("receipt"))));
                 else if(c.S("status")=="replied" || c.S("status")=="blocked") {
                     group.Children.Add(T(c.N("read_by_agent_at")>0?L("调用端已读取。","Collected."):L("等 AI 读取。","Waiting for pickup."),13,Fog).Gap(5));

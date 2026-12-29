@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from graphlib import CycleError, TopologicalSorter
 from typing import Any
 
-from . import core
+from . import activities, core
 
 MAX_STEPS = 48
 OVERVIEW_LIMIT = 50
@@ -115,6 +115,8 @@ def _render(db: sqlite3.Connection, row: tuple) -> Project:
                 receipt=call["receipt"],
                 context=call.get("context", ""),
             )
+            if activities.is_task(call):
+                step.update(activities.public(call), revision=call["revision"])
             if resolution == "done":
                 step["output"] = call["receipt"]
             elif not resolution:
@@ -148,6 +150,7 @@ def _render(db: sqlite3.Connection, row: tuple) -> Project:
         ready_ai=ready_ai,
         ready_human=ready_human,
         needs_follow_up=needs_follow_up,
+        needs_help=[s["id"] for s in steps if state == "active" and s.get("question_id")],
         blocked=blocked,
     )
     return project

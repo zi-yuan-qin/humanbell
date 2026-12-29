@@ -27,7 +27,7 @@ def desktop_seen(store: Store | None) -> bool:
 
 def timeline(p: dict) -> dict:
     """Expose enough of the project to navigate without duplicating every full reply."""
-    fields = ("id", "title", "owner", "state", "call_id", "output", "after")
+    fields = ("id", "title", "owner", "state", "call_id", "output", "after", "phase")
     return {
         "id": p["id"],
         "name": p["name"],
@@ -38,10 +38,23 @@ def timeline(p: dict) -> dict:
     }
 
 
+def pocket_code(content: str) -> list[str]:
+    """Encode a plain offline note, never an address, session URL, reply or identifier."""
+    try:
+        import qrcode
+    except ImportError:
+        return []
+    qr = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M, box_size=1, border=4)
+    qr.add_data("HumanBell\n" + content)
+    qr.make(fit=True)
+    return ["".join("1" if bit else "0" for bit in row) for row in qr.get_matrix()]
+
+
 class Desktop:
     def __init__(self, store: Store):
         self.store = store
         self.last: float | None = None
+        self.codes: dict[str, list[str]] = {}
         self.cached_tag = ""
         self.cached: dict | None = None
         # A persistent read-only observer notices other connections' writes.
@@ -74,6 +87,15 @@ class Desktop:
         if version != self.version or now >= self.recheck or self.cached is None:
             data = self.store.snapshot()
             calls = data["calls"]
+            keep = {}
+            for call in calls:
+                if call.get("pocket") and call["status"] in ("offered", "started"):
+                    cid = call["id"]
+                    keep[cid] = (
+                        self.codes[cid] if cid in self.codes else pocket_code(call["pocket"])
+                    )
+                    call["pocket_code"] = keep[cid]
+            self.codes = keep
             plans = [timeline(p) for p in projects.overview(self.store)]
             self.cached = {"calls": calls, "projects": plans}
             self.cached_tag = hashlib.sha256(encode(self.cached).encode()).hexdigest()[:32]
@@ -124,8 +146,8 @@ def run(store: Store, reader: TextIO | None = None, writer: TextIO | None = None
         reader.reconfigure(encoding="utf-8")
     host = Desktop(store)
     try:
-        while line := reader.readline(65537):
-            if len(line) > 65536:
+        while line := reader.readline(131073):
+            if len(line) > 131072:
                 break
             try:
                 response = host.dispatch(json.loads(line.lstrip("\ufeff")))

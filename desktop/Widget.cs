@@ -83,6 +83,7 @@ namespace HumanBell {
             UseLayoutRounding=true;
             SnapsToDevicePixels=true;
             TextOptions.SetTextRenderingMode(this, TextRenderingMode.Grayscale);
+            disk.Tick+=(s,e)=>PersistNotes();
             toastTimer.Tick+=(a,b)=>{toastTimer.Stop(); if(toast!=null)toast.Visibility=Visibility.Collapsed;};
             PreviewKeyDown+=(a,e)=>{
                 if (e.Key==Key.Escape) {
@@ -107,12 +108,15 @@ namespace HumanBell {
         }
         internal Map Primary() {
             var pin=calls.FirstOrDefault(c=>c.S("id")==chosen);
-            return pin ?? calls.FirstOrDefault(c=>c.Waiting()) ??
+            return pin ?? calls.FirstOrDefault(c=>c.Waiting() && c.S("phase")=="assisted" && unread.Contains(c.S("id"))) ??
+                calls.FirstOrDefault(c=>c.S("status")=="offered") ??
+                calls.FirstOrDefault(c=>c.Waiting()) ??
                 calls.FirstOrDefault(c=>unread.Contains(c.S("id"))) ??
-                calls.FirstOrDefault(c=>c.S("status")=="snoozed");
+                calls.FirstOrDefault(c=>c.S("status")=="snoozed") ??
+                calls.FirstOrDefault(c=>c.Field() && c.S("status")=="replied" && c.S("receipt")=="");
         }
         internal void Go(Page page,string id="") {
-            dismiss.Stop(); greeting="";expanded=composing=false;
+            ResetField();dismiss.Stop(); greeting="";expanded=composing=false;
             confirm=block="";
             if (page==Page.Inbox) {
                 chosen=id;
@@ -166,29 +170,42 @@ namespace HumanBell {
                 }
                 confirm="";
                 Redraw();
-                if(Connected) Notice(code=="stale" || code=="closed" || code=="missing"
+                if(Connected) Notice(code=="need_outcome"?L("请写下实际结果或发现。","Share the actual outcome."):
+                    code=="log_full"?L("记录已满，仍可以交结果。","Log full. You can still deliver."):
+                    code=="stale" || code=="closed" || code=="missing"
                     ?L("这条请求已变化，已重新同步。","This request changed. Refreshing.")
                     :L("没有提交，请检查内容或刷新后重试。","Not sent. Check the input and retry."));
                 return;
             }
             bool first=initial;
             initial=false;Connected=true;problem="";
+            if(first)RestoreNotes();
             var before=calls;
             calls=snapshot.Rows("calls").ToArray();
             plans=snapshot.Rows("projects").ToArray();
-            var arrived=calls.Where(c=>c.Waiting() && !before.Any(p=>p.S("id")==c.S("id") && p.Waiting())).ToList();
+            var help=calls.Where(c=>c.Waiting() && c.S("phase")=="assisted" &&
+                before.Any(p=>p.S("id")==c.S("id") && p.S("phase")!="assisted")).ToList();
+            var arrived=calls.Where(c=>c.Waiting() && !(first && c.Field() && c.S("status")=="started") && !before.Any(p=>p.S("id")==c.S("id") && p.Waiting())).ToList();
             var receipts=calls.Where(c=>c.S("receipt")!="" && before.Any(p=>p.S("id")==c.S("id") && p.S("receipt")=="")).ToList();
+            foreach(var c in help)if(Current!=Page.Inbox || chosen!=c.S("id") || composing || expanded)unread.Add(c.S("id"));
             foreach(var c in receipts) if(Current!=Page.Inbox || chosen!=c.S("id")) unread.Add(c.S("id"));
             unread.RemoveWhere(id=>!calls.Any(c=>c.S("id")==id));
+            bool purge=false;
+            if(op!=null && op.S("event") is "progress" or "waiting" or "question" or "reply")
+                purge=drafts.Remove(op.S("id")+"/activity");
             foreach(var key in drafts.Keys.ToList())
-                if(!calls.Any(c=>c.Active() && key.StartsWith(c.S("id")+"/",StringComparison.Ordinal)))drafts.Remove(key);
+                if(!calls.Any(c=>c.Active() && key.StartsWith(c.S("id")+"/",StringComparison.Ordinal))){
+                    drafts.Remove(key);purge=true;
+                }
+            if(purge){pendingDisk=true;PersistNotes();}
             pathDrafts.RemoveWhere(key=>!drafts.ContainsKey(key));
+            foreach(var key in noteModes.Keys.Where(k=>!drafts.ContainsKey(k)).ToArray())noteModes.Remove(key);
             bool typing=editor!=null && (editor.IsKeyboardFocusWithin || !string.IsNullOrWhiteSpace(editor.Text));
-            bool shouldRing=op==null && (arrived.Count>0 || receipts.Count>0);
+            bool shouldRing=op==null && (arrived.Count>0 || receipts.Count>0 || help.Count>0);
             if(op!=null) {
                 var code=op.S("event");
                 var id=op.S("id");
-                dismiss.Stop(); greeting=""; expanded=composing=false;
+                ResetField();dismiss.Stop(); greeting=""; expanded=composing=false;
                 confirm=block="";
                 if(op.S("op")=="forget_project") {Current=Page.Log;selectedPlan="";}
                 else if(code!="") {
@@ -196,9 +213,12 @@ namespace HumanBell {
                     else if(code=="snooze") { chosen=""; Current=Pending>0?Page.Inbox:Page.Bell; }
                     else { chosen=id;Current=Page.Inbox; }
                 }
+            } else if (help.Count>0 && Pref.AutoOpen && !typing && !busy && confirm=="" && !composing && !expanded &&
+                    (Current==Page.Bell || (Current==Page.Inbox && (greeting!="" || chosen==help[0].S("id"))))) {
+                ResetField();Current=Page.Inbox;greeting="";chosen=help[0].S("id");unread.Remove(chosen);
             } else if (arrived.Count>0 && Pref.AutoOpen && !typing && !busy && confirm=="" &&
                     (Current==Page.Bell || (Current==Page.Inbox && !before.Any(c=>c.S("id")==chosen && c.Waiting())))) {
-                greeting="";expanded=composing=false;
+                ResetField();greeting="";expanded=composing=false;
                 Current=Page.Inbox;chosen=arrived[0].S("id");block="";
             } else if ((Current==Page.Bell || (Current==Page.Inbox && greeting!="")) && Pref.AutoOpen && receipts.Count>0) {
                 greeting="";expanded=composing=false;
@@ -212,7 +232,16 @@ namespace HumanBell {
             }
             if(Current==Page.Plan && !plans.Any(p=>p.S("id")==selectedPlan))Current=Page.Log;
             Redraw();
-            if(op!=null && (op.S("event") is "reply" or "block" or "decline")) {
+            if(op!=null && calls.Any(c=>c.Field() && c.S("id")==op.S("id")) &&
+                    (op.S("event") is "progress" or "waiting" or "question" or "start" or "reply")){
+                Flash(op.S("event") switch {
+                    "progress"=>L("进展已发，任务继续。","Update sent. Still open."),
+                    "waiting"=>L("记下了，等对方回信。","Noted. Waiting on them."),
+                    "question"=>L("已把问题交给 AI。","Question sent to AI."),
+                    "start"=>L("回来找我就好。","Here when you return."),
+                    _=>L("结果已交回。","Outcome sent.")
+                });
+            } else if(op!=null && (op.S("event") is "reply" or "block" or "decline")) {
                 if(op.S("event")=="decline") Flash(L("好，先放下。","Passed."));
                 else if(op.S("event")=="block")Flash(L("收到。","Got it."));
                 else Flash(L("已回复。","Reply sent."));
@@ -245,6 +274,7 @@ namespace HumanBell {
                     var focus=Primary();
                     liveId=Current+"-"+focus.S("id")+"-"+greeting;
                     MakeBubble(focus,liveId!=was);
+                    if(was==liveId && offset>0 && previousKey==shownKey)scroll?.ScrollToVerticalOffset(offset);
                     if(wasEditing && editor!=null && previousKey==shownKey) {
                         editor.Focus();editor.Select(Math.Min(cursor,editor.Text.Length),selected);
                     }

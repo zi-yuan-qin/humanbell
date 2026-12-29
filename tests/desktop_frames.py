@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 here = Path(__file__).resolve().parent
 sys.path.insert(0, str(here.parent))
-from humanbell import projects  # noqa: E402
+from humanbell import activities, agent, projects  # noqa: E402
 from humanbell.core import Store  # noqa: E402
 from humanbell.desktop import Desktop  # noqa: E402
 
@@ -139,4 +139,48 @@ with TemporaryDirectory(dir=out) as tmp:
         seconds=10,
     )
     save(d, "brief_en")
+    d.close()
+
+with TemporaryDirectory(dir=out) as tmp:
+    s = Store(Path(tmp))
+    d = Desktop(s)
+    call = agent.delegate(
+        s,
+        action="跟场地方谈谈周六的报价",
+        why="需要你当面了解场地条件，谈到真实报价。",
+        brief="开场可以这样说\n我们周六想办一场 30 人的分享会，下午两点到五点，有合适的空间吗？\n\n① 投影和音响算在总价里吗？\n② 提前布场和超时怎么计费？\n③ 这个报价能保留到哪天？\n\n先带回条件，不替团队承诺。",
+        context="我已列好 30 人活动的流程和预算表。",
+        expect="带回档期、全包价和附加条件。",
+        next_step="我用真实条件核算人均成本，整理场地比较表。",
+        pocket="周六 14–17 点，30 人分享会。\n问总价、设备、布场、超时费、留档期限。先收集条件，不承诺预订。",
+    )
+    cid = call["id"]
+    save(d, "field")
+    s.act(cid, 1, "start")
+    save(d, "doing")
+    s.act(cid, 2, "waiting", "约好了，明天下午去看场地。")
+    save(d, "pending")
+    s.act(cid, 3, "question", "对方报了 1200，还要追问什么？")
+    save(d, "asking")
+    activities.assist(s, cid, 2, "问清投影是否另收费，提前布场算不算时间。")
+    save(d, "advice")
+    s.act(cid, 5, "reply", "周六有空。场租 1200，投影另收 300，可免费提前半小时布场。")
+    save(d, "reported")
+    s.finish(cid, "共 1500 元，每人 50 元。")
+    save(d, "result")
+    d.close()
+
+with TemporaryDirectory(dir=out) as tmp:
+    s = Store(Path(tmp))
+    d = Desktop(s)
+    agent.delegate(
+        s,
+        action="Talk to the venue manager",
+        why="You can visit and get the actual terms.",
+        brief="Ask for a room on Saturday and confirm all extra fees.",
+        expect="Bring back a quote and the terms.",
+        next_step="I’ll update the budget.",
+        pocket="30 attendees, Saturday. Ask about the all-in price, equipment, and setup time.",
+    )
+    save(d, "field_en")
     d.close()

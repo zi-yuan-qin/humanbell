@@ -36,6 +36,7 @@ def compile_widget(target: Path, proof: bool = False) -> Path:
         "System.Core",
         "System.Drawing",
         "System.Xaml",
+        "System.Security",
         "System.Windows.Forms",
         "System.Web.Extensions",
         "System.Xml",

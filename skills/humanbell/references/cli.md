@@ -1,15 +1,24 @@
 # Local helper
 
-Replace `bell.py` below with the absolute path to `scripts/bell.py` in this skill. Use Python 3.10+. The helper inherits `HUMANBELL_HOME` when set. The agent and the inbox must use the same local user and database.
+Use Python 3.10+ and the absolute path to `scripts/bell.py` inside this skill. Keep the AI and the desktop on the same machine and local account with the same `HUMANBELL_HOME`, if set. In a release build `HumanBell.exe` accepts the same arguments as `python bell.py`.
 
 ```sh
-python bell.py ready
-python bell.py call "试试台灯能切换几种光色" --why "转卖文案还缺一条实测信息" --expect "告诉我看到了哪几种光" --next "我来写一版如实描述的文案" --seconds 30 --tiny "只按一下开关，亮了吗？" --tiny-seconds 5 --tiny-expect "回我亮或没亮就好" --tiny-option "亮了" --tiny-option "没亮" --key lamp-example-1
-python bell.py wait CALL_ID --timeout 25
-python bell.py status CALL_ID
-python bell.py finish CALL_ID "根据你说的实测情况，文案可以写「闲置台灯，按下开关能亮。其他档位暂未测试。」"
+python -B bell.py ready
+python -B bell.py humancall "和场地方谈周六的档期和费用" --context "30 人分享会，议程和预算表已准备好。" --why "你可以了解对方的实际条件，并争取合适的方案。" --brief "我们想借周六下午两点到五点的场地，30 人，怎么计费？请问投影、音响和布场是否另计？可以保留报价到哪天？只了解条件，先不承诺预订。" --expect "带回档期、总价、额外费用和限制。" --next "我据此更新预算，拟一封跟进邮件。" --pocket "30 人，周六 14–17 点。问总价、设备、布场和有效期。先不下订。" --key meetup-venue-unique
+python -B bell.py wait CALL_ID --after REVISION --timeout 25
+python -B bell.py status CALL_ID
 ```
 
-Use the reply to write the actual result. Send arguments as separate values, never interpolate replies into shell scripts. To withdraw an obsolete pending request use `python bell.py cancel CALL_ID`. A previous request key replays the original call. Use a unique one per real step.
+Use the actual task ID, revision and question ID. `--brief-file PATH` can replace `--brief` with up to 5,000 UTF-8 characters. `--pocket` is optional up to 320 characters. Use `--days N` for a 1–365 day inactivity window, 30 by default. For a project include `--project PROJECT_ID --step READY_HUMAN_STEP`. Keep one request key across retries.
 
-The local user can start their inbox with `python bell.py serve --open`. It prints a private link. Opening the inbox is optional. Never start the UI without their request.
+| State | Agent action |
+| --- | --- |
+| `working` or `waiting_external` | Record the latest revision and continue independent work. |
+| `needs_help` | Read the actual question before `python bell.py assist CALL_ID QUESTION_ID "问问自带设备能否减免费用。"` |
+| `assisted` | Wait for the person to bring back findings. |
+| `status=replied` | Use the actual `human_reply`, produce the promised work and run `python bell.py finish CALL_ID "真实结果或文件位置"`. |
+| Cancel obsolete work | `python bell.py cancel CALL_ID` after checking for a concurrent reply. |
+
+Use separate process arguments. Never interpolate user notes into a shell. A helper exit code of zero only means the command ran. A closed conversation needs to be resumed. A continuation prompt can be as short as “用 $humanbell 续接 CALL_ID，读进展，回答求助，拿到结果后继续。”
+
+The user can optionally open their local browser inbox with `python bell.py serve --open`. Keep the private URL out of logs and conversations.

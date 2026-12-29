@@ -139,22 +139,36 @@ class Handler(BaseHTTPRequestHandler):
         else:
             self._json(404, {"error": "missing"})
 
+    def _reject_post(self, status: int, code: str) -> None:
+        # An early close with unread bytes can discard the error response on Windows.
+        # Send the decision first. Discard at most one small, bounded body, without
+        # interpreting or keeping it. These HTTP/1.0 connections are never reused.
+        self.close_connection = True
+        self._json(status, {"error": code})
+        if self.headers.get("Transfer-Encoding"):
+            return
+        with contextlib.suppress(OSError, ValueError):
+            length = int(self.headers.get("Content-Length", "0"))
+            if 0 < length <= 65536:
+                self.connection.settimeout(0.1)
+                self.rfile.read(length)
+
     def do_POST(self) -> None:
         if not self._origin_ok(write=True) or not self._authorized():
-            self._json(403, {"error": "unauthorized"})
+            self._reject_post(403, "unauthorized")
             return
         if self.path not in ("/api/act", "/api/clear"):
-            self._json(404, {"error": "missing"})
+            self._reject_post(404, "missing")
             return
         if self.headers.get_content_type() != "application/json" or self.headers.get(
             "Transfer-Encoding"
         ):
-            self._json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"error": "format"})
+            self._reject_post(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "format")
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 < length <= 32768:
-                self._json(413, {"error": "size"})
+                self._reject_post(413, "size")
                 return
             raw = self.rfile.read(length)
             if len(raw) != length:
