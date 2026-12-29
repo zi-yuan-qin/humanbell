@@ -1,0 +1,4 @@
+interface:
+  display_name: "HumanBell · 叮你一下"
+  short_description: "只在需要你时，叫你做一件小事，拿到你的回复后由 AI 继续推进"
+  default_prompt: "用 $humanbell 帮我把拖着没做的事开个头，需要我时只叫我做最小的一步，拿到结果你接着做。"

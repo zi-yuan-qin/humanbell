@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "humanbell"
+version = "1.0.0"
+description = "One small human action, then back to your AI. A local inbox, agent skill and MCP server."
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+dependencies = []
+
+[project.optional-dependencies]
+mcp = ["mcp>=1.12,<2"]
+
+[project.scripts]
+humanbell = "humanbell.cli:main"
+
+[project.urls]
+Repository = "https://github.com/zi-yuan-qin/humanbell"
+
+[tool.setuptools]
+packages = ["humanbell"]
+
+[tool.setuptools.package-data]
+humanbell = ["web/*.js", "web/*.html", "web/*.css", "web/*.svg", "web/*.webp", "web/*.wav"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4","E7","E9","F","I","UP","B","SIM","C4"]

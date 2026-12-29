@@ -1,0 +1,350 @@
+"""The handoff state machine. All writes run under the same SQLite transaction."""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import sqlite3
+import sys
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+ACTIVE = ("offered", "started", "snoozed")
+TERMINAL = ("replied", "declined", "blocked", "cancelled", "expired")
+CAPACITY = 8
+RETENTION_DAYS = 30
+PULSE_SECONDS = 18
+Call = dict[str, Any]
+
+
+class Problem(ValueError):
+    """An error safe to show to a client."""
+
+    def __init__(self, message: str, code: str = "invalid"):
+        super().__init__(message)
+        self.code = code
+
+
+def home() -> Path:
+    if value := os.environ.get("HUMANBELL_HOME"):
+        return Path(value).expanduser().resolve()
+    if sys.platform == "win32":
+        return Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData/Local")) / "HumanBell"
+    if sys.platform == "darwin":
+        return Path.home() / "Library/Application Support/HumanBell"
+    return Path(os.getenv("XDG_DATA_HOME", Path.home() / ".local/share")) / "humanbell"
+
+
+def text(value: Any, field: str, limit: int, *, required: bool = True) -> str:
+    if not isinstance(value, str):
+        raise Problem(f"{field} must be text.")
+    value = value.strip()
+    if required and not value:
+        raise Problem(f"{field} is required.")
+    if len(value) > limit:
+        raise Problem(f"{field} must be at most {limit} characters.")
+    if any((ord(c) < 32 and c not in "\n\t") or 0xD800 <= ord(c) <= 0xDFFF for c in value):
+        raise Problem(f"{field} contains invalid characters.")
+    return value
+
+
+def number(value: Any, field: str, low: int, high: int) -> int:
+    if type(value) is not int or not low <= value <= high:
+        raise Problem(f"{field} must be an integer between {low} and {high}.")
+    return value
+
+
+def choices(values: list[str] | None) -> list[str]:
+    if values is None:
+        return []
+    if not isinstance(values, list) or len(values) > 5:
+        raise Problem("Provide up to five choices.")
+    result = [text(v, "choice", 70) for v in values]
+    if len(set(result)) != len(result):
+        raise Problem("Choices must be distinct.")
+    return result
+
+
+def encode(data: Any) -> str:
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
+
+
+def current_step(call: Call) -> Call:
+    return call["tiny"] if call["mode"] == "tiny" else call["step"]
+
+
+def public_result(call: Call) -> Call:
+    """Return a compact result. Keep user input separate from operational instructions."""
+    keys = ("id", "status", "mode", "revision", "expires_at", "snoozed_until", "receipt")
+    return {
+        **{k: call[k] for k in keys},
+        "step": current_step(call),
+        "human_reply": call["reply"],
+        "terminal": call["status"] in TERMINAL,
+    }
+
+
+class Store:
+    def __init__(self, directory: Path | None = None, clock: Callable[[], float] = time.time):
+        directory = directory or home()
+        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.path = directory / "inbox.sqlite3"
+        self.clock = clock
+        with self._transaction() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS calls (
+                sequence INTEGER PRIMARY KEY, id TEXT UNIQUE NOT NULL, request_key TEXT UNIQUE,
+                spec TEXT NOT NULL, status TEXT NOT NULL, updated REAL NOT NULL, data TEXT NOT NULL
+            )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS session (
+                key TEXT PRIMARY KEY, value REAL NOT NULL
+            )""")
+            self._cleanup(db)
+        if os.name == "posix":
+            self.path.chmod(0o600)
+
+    @contextmanager
+    def _transaction(self) -> Iterator[sqlite3.Connection]:
+        db = sqlite3.connect(self.path, timeout=5)
+        try:
+            db.execute("BEGIN IMMEDIATE")
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def _save(self, db: sqlite3.Connection, call: Call, status: str) -> Call:
+        call.update(status=status, revision=call["revision"] + 1, updated_at=self.clock())
+        if status != "snoozed":
+            call["snoozed_until"] = None
+        db.execute(
+            "UPDATE calls SET status=?, updated=?, data=? WHERE id=?",
+            (status, call["updated_at"], encode(call), call["id"]),
+        )
+        return call
+
+    def _refresh(self, db: sqlite3.Connection, call: Call) -> Call:
+        if call["status"] in ACTIVE:
+            if self.clock() >= call["expires_at"]:
+                self._save(db, call, "expired")
+            elif call["status"] == "snoozed" and self.clock() >= call["snoozed_until"]:
+                self._save(db, call, "offered")
+        return call
+
+    def _cleanup(self, db: sqlite3.Connection) -> None:
+        db.execute(
+            "DELETE FROM calls WHERE status NOT IN (?,?,?) AND updated < ?",
+            (*ACTIVE, self.clock() - RETENTION_DAYS * 86400),
+        )
+
+    def _open(self, db: sqlite3.Connection) -> list[Call]:
+        rows = db.execute(
+            "SELECT data FROM calls WHERE status IN (?,?,?) ORDER BY sequence", ACTIVE
+        ).fetchall()
+        items = [self._refresh(db, json.loads(row[0])) for row in rows]
+        return [call for call in items if call["status"] in ACTIVE]
+
+    def _get(self, db: sqlite3.Connection, call_id: str) -> Call:
+        row = db.execute("SELECT data FROM calls WHERE id=?", (text(call_id, "id", 80),)).fetchone()
+        if row is None:
+            raise Problem("Call not found or already forgotten.", "missing")
+        return self._refresh(db, json.loads(row[0]))
+
+    def get(self, call_id: str) -> Call:
+        with self._transaction() as db:
+            return self._get(db, call_id)
+
+    def is_online(self) -> bool:
+        with self._transaction() as db:
+            row = db.execute("SELECT value FROM session WHERE key='pulse'").fetchone()
+            return row is not None and 0 <= self.clock() - row[0] < PULSE_SECONDS
+
+    def create(
+        self,
+        action: str,
+        why: str,
+        expect: str,
+        next_step: str,
+        *,
+        seconds: int = 60,
+        options: list[str] | None = None,
+        tiny_action: str = "",
+        tiny_expect: str = "",
+        tiny_options: list[str] | None = None,
+        tiny_seconds: int = 5,
+        ttl_minutes: int = 1440,
+        request_key: str = "",
+    ) -> tuple[Call, bool]:
+        """Create or replay a request. The same key cannot change the promised action."""
+        step = {
+            "action": text(action, "action", 220),
+            "expect": text(expect, "expect", 220),
+            "seconds": number(seconds, "seconds", 5, 600),
+            "options": choices(options),
+        }
+        tiny = None
+        tiny_action = text(tiny_action, "tiny_action", 220, required=False)
+        tiny_expect = text(tiny_expect, "tiny_expect", 220, required=False)
+        small_options = choices(tiny_options)
+        if tiny_action:
+            if tiny_action == step["action"]:
+                raise Problem("Make the smaller action different.")
+            tiny = {
+                "action": tiny_action,
+                "expect": tiny_expect or step["expect"],
+                "seconds": number(tiny_seconds, "tiny_seconds", 1, min(seconds - 1, 60)),
+                "options": small_options,
+            }
+        elif tiny_expect or small_options:
+            raise Problem("Supply tiny_action with its reply format.")
+        spec = {
+            "why": text(why, "why", 280),
+            "next_step": text(next_step, "next_step", 220),
+            "step": step,
+            "tiny": tiny,
+            "ttl_minutes": number(ttl_minutes, "ttl_minutes", 1, 10080),
+        }
+        key = text(request_key, "request_key", 128, required=False) or None
+        spec_json = encode(spec)
+        with self._transaction() as db:
+            self._cleanup(db)
+            opened = self._open(db)
+            if key:
+                match = db.execute(
+                    "SELECT spec, data FROM calls WHERE request_key=?", (key,)
+                ).fetchone()
+                if match:
+                    if match[0] != spec_json:
+                        raise Problem("Request key already used for a different call.", "conflict")
+                    return json.loads(match[1]), False
+            else:
+                repeat = db.execute(
+                    "SELECT data FROM calls WHERE spec=? AND request_key IS NULL "
+                    "AND status IN (?,?,?)",
+                    (spec_json, *ACTIVE),
+                ).fetchone()
+                if repeat:
+                    return json.loads(repeat[0]), False
+            if len(opened) >= CAPACITY:
+                raise Problem("Inbox full. Wait for a response before asking again.", "full")
+            now = self.clock()
+            call = {
+                **spec,
+                "id": secrets.token_hex(16),
+                "mode": "full",
+                "status": "offered",
+                "revision": 1,
+                "created_at": now,
+                "updated_at": now,
+                "expires_at": now + ttl_minutes * 60,
+                "started_at": None,
+                "snoozed_until": None,
+                "reply": None,
+                "receipt": None,
+            }
+            db.execute(
+                "INSERT INTO calls(id,request_key,spec,status,updated,data) VALUES(?,?,?,?,?,?)",
+                (call["id"], key, spec_json, "offered", now, encode(call)),
+            )
+            return call, True
+
+    def snapshot(self, *, pulse: bool = False) -> Call:
+        with self._transaction() as db:
+            if pulse:
+                db.execute("INSERT OR REPLACE INTO session VALUES ('pulse',?)", (self.clock(),))
+            self._cleanup(db)
+            opened = self._open(db)
+            priority = {"started": 0, "offered": 1, "snoozed": 2}
+            opened.sort(key=lambda c: priority[c["status"]])
+            history = db.execute(
+                "SELECT data FROM calls WHERE status NOT IN (?,?,?) "
+                "ORDER BY updated DESC, sequence DESC LIMIT 30",
+                ACTIVE,
+            )
+            return {"calls": opened + [json.loads(row[0]) for row in history], "now": self.clock()}
+
+    def clear_history(self) -> int:
+        with self._transaction() as db:
+            return db.execute("DELETE FROM calls WHERE status NOT IN (?,?,?)", ACTIVE).rowcount
+
+    def act(
+        self,
+        call_id: str,
+        revision: int,
+        event: str,
+        value: str = "",
+        minutes: int = 10,
+    ) -> Call:
+        """Only the human interface uses this entry point. Reject stale tabs."""
+        number(revision, "revision", 1, 2**31 - 1)
+        event = text(event, "event", 20)
+        with self._transaction() as db:
+            call = self._get(db, call_id)
+            if call["revision"] != revision:
+                raise Problem("This call changed. Refresh before replying.", "stale")
+            state = call["status"]
+            if event == "forget" and state in TERMINAL:
+                db.execute("DELETE FROM calls WHERE id=?", (call_id,))
+                return {"forgotten": True}
+            if state not in ACTIVE:
+                raise Problem("This call is already closed.", "closed")
+            if event == "wake" and state == "snoozed":
+                return self._save(db, call, "offered")
+            if event == "decline":
+                return self._save(db, call, "declined")
+            if state == "snoozed":
+                raise Problem("Wake this call before acting on it.")
+            if event == "start" and state == "offered":
+                if any(c["status"] == "started" for c in self._open(db)):
+                    raise Problem("Finish or pause your other action first.", "busy")
+                call["started_at"] = self.clock()
+                return self._save(db, call, "started")
+            if event == "shrink" and call["tiny"] and call["mode"] == "full":
+                call.update(mode="tiny", started_at=None)
+                return self._save(db, call, "offered")
+            if event == "snooze":
+                delay = number(minutes, "minutes", 1, 1440) * 60
+                if self.clock() + delay >= call["expires_at"]:
+                    raise Problem("That would be past the expiry time.", "too_late")
+                call.update(started_at=None, snoozed_until=self.clock() + delay)
+                return self._save(db, call, "snoozed")
+            if event in ("reply", "block"):
+                call["reply"] = text(value, "reply", 2000)
+                return self._save(db, call, "replied" if event == "reply" else "blocked")
+            raise Problem("That action is unavailable.", "unavailable")
+
+    def cancel(self, call_id: str) -> Call:
+        with self._transaction() as db:
+            call = self._get(db, call_id)
+            if call["status"] == "cancelled":
+                return call
+            if call["status"] not in ACTIVE:
+                raise Problem("A finished handoff cannot be cancelled.", "closed")
+            return self._save(db, call, "cancelled")
+
+    def finish(self, call_id: str, result: str) -> Call:
+        """Deliver a single receipt. Never change the person's reply."""
+        result = text(result, "result", 4000)
+        with self._transaction() as db:
+            call = self._get(db, call_id)
+            if call["status"] not in ("replied", "blocked"):
+                raise Problem("Wait for a reply or a blocker first.", "unavailable")
+            if call["receipt"] == result:
+                return call
+            if call["receipt"] is not None:
+                raise Problem("A result was already delivered.", "conflict")
+            call["receipt"] = result
+            return self._save(db, call, call["status"])
+
+    def wait(self, call_id: str, timeout: int = 25) -> Call:
+        number(timeout, "timeout", 0, 120)
+        until = time.monotonic() + timeout
+        while True:
+            call = self.get(call_id)
+            left = until - time.monotonic()
+            if left <= 0 or call["status"] in (*TERMINAL, "snoozed"):
+                return call
+            time.sleep(min(left, 0.35))
